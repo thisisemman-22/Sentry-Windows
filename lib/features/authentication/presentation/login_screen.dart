@@ -111,24 +111,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           backgroundColor: p.bg,
           body: Stack(
             children: [
-              // Subtle atmospheric ambient glow behind hero stage
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(-0.75, -0.65),
-                        radius: 1.15,
-                        colors: [
-                          SentryColors.crimson
-                              .withValues(alpha: p.isDark ? 0.14 : 0.06),
-                          p.bg.withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
               // Subtle top-right theme toggle
               Positioned(
                 top: 24,
@@ -141,7 +123,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         label: 'Developer Test Mode',
                         tone: PillTone.neutral,
                         icon: Icons.science_outlined,
-                        tooltip: 'Developer test mode unlocked for this session',
+                        tooltip:
+                            'Developer test mode unlocked for this session',
                       ),
                     const SizedBox(width: 8),
                     IconButton(
@@ -208,70 +191,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Widget _buildEditorialLeft(BuildContext context) {
-    final p = SentryPalette.of(context);
     return Reveal(
-      index: 0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: SentryColors.crimson,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'BATSTATEU TNEU · ALANGILAN CAMPUS',
-                style: SentryTheme.eyebrow(color: p.crimson),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          GestureDetector(
-            key: const Key('login_logo_hero'),
-            behavior: HitTestBehavior.opaque,
-            onTap: _handleLogoTap,
-            child: const _LogoHero(),
-          ),
-          const SizedBox(height: 24),
-          Text.rich(
-            TextSpan(
-              children: [
-                const TextSpan(text: 'Smarter campus entry.\n'),
-                TextSpan(
-                  text: 'Zero waiting.',
-                  style: TextStyle(color: p.crimson),
-                ),
-              ],
-            ),
+        child: Container(
+      padding: const EdgeInsets.all(32),
+      decoration: BoxDecoration(
+          color: SentryColors.crimson, borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Batangas State University',
+            style: SentryTheme.display(fontSize: 17, color: Colors.white)),
+        const SizedBox(height: 20),
+        Center(
+            child: GestureDetector(
+                key: const Key('login_logo_hero'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _handleLogoTap,
+                child: const _LogoHero())),
+        const SizedBox(height: 20),
+        Text('SENTRY',
             style: SentryTheme.display(
-              fontSize: 44,
-              fontWeight: FontWeight.w800,
-              color: p.text,
-              height: 1.05,
-            ),
-          ),
-          const SizedBox(height: 18),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Text(
-              'Real-time gate verification and live campus parking across BatStateU Alangilan.',
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    color: p.muted,
-                    height: 1.55,
-                  ),
-            ),
-          ),
-        ],
-      ),
-    );
+                fontSize: 48,
+                color: Colors.white,
+                fontWeight: FontWeight.w800)),
+        const Text('Alangilan campus  /  Gate and parking operations',
+            style: TextStyle(color: Colors.white, fontSize: 15)),
+      ]),
+    ));
   }
 
   Widget _buildFormCard(
@@ -284,8 +228,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       index: 1,
       scale: true,
       child: SentryCard(
-        padding: const EdgeInsets.all(34),
-        radius: 24,
+        padding: const EdgeInsets.all(32),
+        radius: 12,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -320,7 +264,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 20),
-
             if (authState.infoBanner != null) ...[
               Callout(
                 tone: PillTone.ok,
@@ -330,7 +273,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(height: 16),
             ],
-
             if (authState.sessionExpiredBanner != null) ...[
               Callout(
                 tone: PillTone.warn,
@@ -340,7 +282,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(height: 16),
             ],
-
             if (authState.errorBanner != null) ...[
               Container(
                 padding: const EdgeInsets.all(14),
@@ -370,7 +311,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(height: 16),
             ],
-
             if (isMock) ...[
               Container(
                 padding: const EdgeInsets.all(5),
@@ -405,7 +345,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(height: 20),
             ],
-
             Text(
               'University ID',
               style: Theme.of(context).textTheme.labelLarge,
@@ -424,7 +363,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               onSubmitted: (_) => _submitLogin(),
             ),
             const SizedBox(height: 16),
-
             Text(
               'Password',
               style: Theme.of(context).textTheme.labelLarge,
@@ -453,7 +391,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
             const SizedBox(height: 24),
-
             SizedBox(
               height: 50,
               child: FilledButton.icon(
@@ -541,25 +478,9 @@ class _LogoHeroState extends State<_LogoHero>
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: 212,
       height: 212,
-      decoration: BoxDecoration(
-        color: SentryColors.crimson,
-        borderRadius: BorderRadius.circular(32),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.16),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: SentryColors.crimson.withValues(alpha: 0.28),
-            blurRadius: 36,
-            offset: const Offset(0, 16),
-            spreadRadius: -8,
-          ),
-        ],
-      ),
       child: Stack(
         alignment: Alignment.center,
         children: [

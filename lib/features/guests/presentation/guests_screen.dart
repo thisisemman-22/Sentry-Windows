@@ -54,8 +54,7 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
       children: [
         PageIntro(
           title: 'Guests',
-          subtitle:
-              'Review visitor requests, manage guest portal accounts, and monitor overdue vehicles.',
+          subtitle: 'Visit approvals and guest accounts.',
           actions: [
             const InfoHint(
               'Approved guests generate their 4-digit BSUAL- pass code inside their mobile app. Administrators never view pass codes; Security Guards verify the 4 digits at the gate.',
@@ -95,7 +94,8 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
         SmoothSwitcher(
           switchKey: _subTab,
           child: switch (_subTab) {
-            0 => _buildVisitRequestsTab(context, ops.guestVisitRequests, profile),
+            0 =>
+              _buildVisitRequestsTab(context, ops.guestVisitRequests, profile),
             1 => _buildGuestAccountsTab(context, ops.guestAccounts, profile),
             _ => _buildOverdueAndHistoryTab(context, ops.guestVisitRequests),
           },
@@ -191,15 +191,11 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
 
     final timeWindow =
         '${ManilaTime.formatDateTime(req.windowStartUtc)} – ${ManilaTime.formatTimeOnly(req.windowEndUtc)}';
-    final sub = req.rejectionReason != null &&
-            req.rejectionReason!.trim().isNotEmpty
-        ? 'Host: ${req.hostName} · Reason: ${req.rejectionReason}'
-        : 'Host: ${req.hostName} · $timeWindow';
 
     return SentryRowTile(
       leading: PlateBadge(plateText: req.plateNumber, isCompact: true),
       title: req.guestFullName,
-      subtitle: sub,
+      subtitle: timeWindow,
       badges: [
         StatusPill(
           label: req.status,

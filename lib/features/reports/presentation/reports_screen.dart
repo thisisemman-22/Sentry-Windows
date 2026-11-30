@@ -1,3 +1,4 @@
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -73,15 +74,69 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final effectiveStatus =
         statusOptions.contains(_statusFilter) ? _statusFilter : 'All';
 
-    final previewRows = _buildPreviewRows(_report, sysState, ops, effectiveStatus);
+    final previewRows =
+        _buildPreviewRows(_report, sysState, ops, effectiveStatus);
 
     return ScreenScaffold(
       children: [
         PageIntro(
           title: 'Reports',
-          subtitle:
-              'All 9 Contract 1.1.0 operational reports with masked previews and CSV/PDF async exports.',
+          subtitle: 'Preview campus records and export a report.',
           actions: [
+            if (ref.watch(appConfigProvider).isReal)
+              TextButton.icon(
+                  icon: const Icon(Icons.bookmarks_outlined),
+                  label: const Text('Saved presets'),
+                  onPressed: () {
+                    final repo = ref.read(adminReportsRepositoryProvider);
+                    showRecordInspector(context,
+                        title: 'Saved presets',
+                        load: repo.listPresets,
+                        content: (ctx, data) => recordList(data.map((preset) {
+                              final type = ContractReportType.values
+                                  .where((r) => r.wireValue == preset.report)
+                                  .firstOrNull;
+                              final filters = preset.filters;
+                              final supported = filters.keys.every((k) =>
+                                      ['status', 'lot', 'role'].contains(k)) &&
+                                  (filters['lot'] == null ||
+                                      kCampusParkingLots.any((l) =>
+                                          l.lotCode == filters['lot'])) &&
+                                  (filters['role'] == null ||
+                                      [
+                                        'student',
+                                        'faculty',
+                                        'staff',
+                                        'guard',
+                                        'guest'
+                                      ].contains(filters['role'])) &&
+                                  (filters['status'] == null ||
+                                      type?.allowedStatuses
+                                              .contains(filters['status']) ==
+                                          true);
+                              return SentryRowTile(
+                                  title: preset.name,
+                                  subtitle: type?.label ?? preset.report,
+                                  onTap: type == null || !supported
+                                      ? null
+                                      : () {
+                                          Navigator.pop(ctx);
+                                          setState(() {
+                                            _report = type;
+                                            _statusFilter =
+                                                filters['status']?.toString() ??
+                                                    'All';
+                                            _lotFilter =
+                                                filters['lot']?.toString() ??
+                                                    'All';
+                                            _roleFilter =
+                                                filters['role']?.toString() ??
+                                                    'All';
+                                            _exportFeedback = null;
+                                          });
+                                        });
+                            }), empty: 'No saved report presets.'));
+                  }),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -108,6 +163,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ),
           ],
         ),
+        if (_isExporting)
+          const LinearProgressIndicator(semanticsLabel: 'Preparing export'),
         if (_exportFeedback != null) ...[
           const SizedBox(height: 14),
           Callout(
@@ -254,8 +311,62 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SectionHeader(
+              SectionHeader(
                 title: 'Export history',
+                trailing: ref.watch(appConfigProvider).isReal
+                    ? TextButton(
+                        onPressed: () {
+                          final repo = ref.read(adminReportsRepositoryProvider);
+                          showRecordInspector(context,
+                              title: 'Recent exports',
+                              load: () => repo.listExports(limit: 50),
+                              content: (ctx, data) => recordList(
+                                  data.map((job) => SentryRowTile(
+                                          title:
+                                              '${job.report} · ${job.format.toUpperCase()}',
+                                          subtitle: job.status,
+                                          actions: [
+                                            if (job.status == 'ready')
+                                              IconButton(
+                                                  tooltip: 'Save export',
+                                                  icon: const Icon(
+                                                      Icons.download_outlined),
+                                                  onPressed: () async {
+                                                    try {
+                                                      final dest =
+                                                          await getSaveLocation(
+                                                              suggestedName:
+                                                                  'sentry-report.${job.format == 'pdf' ? 'pdf' : 'csv'}');
+                                                      if (dest == null) return;
+                                                      final response =
+                                                          await repo
+                                                              .downloadExport(
+                                                                  job.exportId);
+                                                      if (!response.ok ||
+                                                          response.data == null) {
+                                                        throw StateError(
+                                                            'Download unavailable');
+                                                      }
+                                                      await File(dest.path)
+                                                          .writeAsBytes(
+                                                              response.data!);
+                                                      if (ctx.mounted) {
+                                                        showSentryToast(ctx,
+                                                            'Report saved');
+                                                      }
+                                                    } catch (_) {
+                                                      if (ctx.mounted) {
+                                                        showSentryToast(ctx,
+                                                            'Unable to save report',
+                                                            tone: PillTone.err);
+                                                      }
+                                                    }
+                                                  }),
+                                          ])),
+                                  empty: 'No export jobs.'));
+                        },
+                        child: const Text('Recent exports'))
+                    : null,
                 subtitle: 'CSV and PDF exports generated in this session.',
               ),
               const SizedBox(height: 12),
@@ -364,7 +475,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               (l) => _lotFilter == 'All' || l.lotCode == _lotFilter,
             );
         return [
-          const ['Lot', 'Campus Label', 'Formal Bays', 'Free', 'Occupied', 'Held'],
+          const [
+            'Lot',
+            'Campus Label',
+            'Formal Bays',
+            'Free',
+            'Occupied',
+            'Held'
+          ],
           for (final l in summaries)
             [
               l.lotCode,
@@ -381,7 +499,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           return true;
         });
         return [
-          const ['Visit', 'Driver (Masked)', 'Vehicle', 'Bay', 'Status', 'Entered'],
+          const [
+            'Visit',
+            'Driver (Masked)',
+            'Vehicle',
+            'Bay',
+            'Status',
+            'Entered'
+          ],
           for (final v in visits)
             [
               v.visitCode,
@@ -451,7 +576,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         return rows;
       case ContractReportType.users:
         return [
-          const ['Code', 'Identifier (Masked)', 'Role', 'Face Status', 'Account'],
+          const [
+            'Code',
+            'Identifier (Masked)',
+            'Role',
+            'Face Status',
+            'Account'
+          ],
           for (final u in sys.participantDirectory.where((u) {
             if (_roleFilter != 'All' && u.roleCode != _roleFilter) return false;
             if (statusFilter != 'All' && u.status != statusFilter) return false;
@@ -541,7 +672,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         });
         return;
       }
-      final polled = await reportsRepo.pollAndDownloadExport(reqRes.data!.exportId);
+      final polled =
+          await reportsRepo.pollAndDownloadExport(reqRes.data!.exportId);
       if (!mounted) return;
       if (!polled.ok || polled.data == null) {
         setState(() {

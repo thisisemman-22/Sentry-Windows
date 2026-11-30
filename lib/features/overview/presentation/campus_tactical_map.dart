@@ -107,7 +107,8 @@ class _CampusTacticalMapState extends ConsumerState<CampusTacticalMap>
       return;
     }
     _zoomAnim = Matrix4Tween(begin: _transform.value.clone(), end: target)
-        .animate(CurvedAnimation(parent: _zoomCtrl, curve: Curves.easeOutCubic));
+        .animate(
+            CurvedAnimation(parent: _zoomCtrl, curve: Curves.easeOutCubic));
     _zoomCtrl.forward(from: 0);
   }
 
@@ -137,7 +138,8 @@ class _CampusTacticalMapState extends ConsumerState<CampusTacticalMap>
       _targetScale = s;
       _targetShift = t;
     });
-    _animateTo(Matrix4.diagonal3Values(s, s, 1)..setTranslationRaw(t.dx, t.dy, 0));
+    _animateTo(
+        Matrix4.diagonal3Values(s, s, 1)..setTranslationRaw(t.dx, t.dy, 0));
   }
 
   void _clearFocus() {
@@ -166,6 +168,7 @@ class _CampusTacticalMapState extends ConsumerState<CampusTacticalMap>
 
   String _metric(LotSummaryDto lot) {
     if (widget.awaitingTelemetry) return 'Awaiting data';
+    if (lot.isOverflow) return 'Overflow area';
     switch (_layer) {
       case TacticalMapLayer.all:
         return lot.isSchematicPending && lot.totalSpaces == 0
@@ -176,14 +179,17 @@ class _CampusTacticalMapState extends ConsumerState<CampusTacticalMap>
       case TacticalMapLayer.held:
         return '${lot.allocationHeld} held';
       case TacticalMapLayer.conflicts:
-        return lot.conflictCount == 1 ? '1 conflict' : '${lot.conflictCount} conflicts';
+        return lot.conflictCount == 1
+            ? '1 conflict'
+            : '${lot.conflictCount} conflicts';
       case TacticalMapLayer.motorcycles:
         return '${_motoCount(lot.lotCode)} moto bays';
     }
   }
 
   static String shortLotName(LotSummaryDto lot) {
-    final meta = kCampusParkingLots.where((m) => m.lotCode == lot.lotCode).firstOrNull;
+    final meta =
+        kCampusParkingLots.where((m) => m.lotCode == lot.lotCode).firstOrNull;
     if (meta == null) return lot.lotName;
     if (lot.lotName != meta.defaultName) return lot.lotName;
     return meta.shortTabLabel.split(' · ').last;
@@ -206,7 +212,9 @@ class _CampusTacticalMapState extends ConsumerState<CampusTacticalMap>
         final lots = layout.lots;
         final focusedLot = _focused == null
             ? null
-            : widget.lotSummaries.where((l) => l.lotCode == _focused).firstOrNull;
+            : widget.lotSummaries
+                .where((l) => l.lotCode == _focused)
+                .firstOrNull;
 
         Widget? callout;
         if (focusedLot != null && lots[focusedLot.lotCode] != null) {
@@ -378,7 +386,10 @@ class _CampusTacticalMapState extends ConsumerState<CampusTacticalMap>
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    for (final pill in pills) ...[pill, const SizedBox(width: 8)],
+                    for (final pill in pills) ...[
+                      pill,
+                      const SizedBox(width: 8)
+                    ],
                   ],
                 ),
               ),
@@ -433,7 +444,8 @@ class _LayerPillState extends State<_LayerPill> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: SentryMotion.of(context, const Duration(milliseconds: 180)),
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 180)),
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
@@ -620,7 +632,8 @@ class _LotOverlayState extends State<_LotOverlay> {
             ),
             boxShadow: [
               BoxShadow(
-                color: (sel ? SentryColors.crimson : statusColor).withValues(alpha: 0.45),
+                color: (sel ? SentryColors.crimson : statusColor)
+                    .withValues(alpha: 0.45),
                 blurRadius: 10,
                 spreadRadius: 2,
               ),
@@ -664,7 +677,8 @@ class _LotOverlayState extends State<_LotOverlay> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.awaitingTelemetry ? null : widget.onTap,
           child: AnimatedContainer(
-            duration: SentryMotion.of(context, const Duration(milliseconds: 220)),
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 220)),
             curve: Curves.easeOutCubic,
             decoration: BoxDecoration(
               color: fill,
@@ -686,7 +700,8 @@ class _LotOverlayState extends State<_LotOverlay> {
               minHeight: 0,
               maxHeight: double.infinity,
               child: AnimatedOpacity(
-                duration: SentryMotion.of(context, const Duration(milliseconds: 180)),
+                duration:
+                    SentryMotion.of(context, const Duration(milliseconds: 180)),
                 opacity: dim ? 0.55 : 1,
                 child: pin,
               ),
@@ -757,6 +772,27 @@ class _LotCallout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
+    if (lot.isOverflow) {
+      return SpatialGlass(
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            SectionHeader(
+                title: 'B5 · Overflow',
+                trailing: IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close),
+                    onPressed: onClose)),
+            const SizedBox(height: 8),
+            const Text('This area is managed as a single overflow zone.'),
+            const SizedBox(height: 12),
+            TextButton(
+                key: const Key('callout_open_lot_B5'),
+                onPressed: onOpen,
+                child: const Text('Open overflow area')),
+          ]));
+    }
     final pending = lot.isSchematicPending && lot.totalSpaces == 0;
     final full = !pending && lot.trulyAvailableSpaces == 0;
     final badge = pending
@@ -781,7 +817,8 @@ class _LotCallout extends StatelessWidget {
             height: 92,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
-              color: p.isDark ? const Color(0xFF111216) : const Color(0xFFDDE3EA),
+              color:
+                  p.isDark ? const Color(0xFF111216) : const Color(0xFFDDE3EA),
             ),
             child: Stack(
               children: [
@@ -814,7 +851,8 @@ class _LotCallout extends StatelessWidget {
                       onTap: onClose,
                       child: Padding(
                         padding: const EdgeInsets.all(6),
-                        child: Icon(Icons.close_rounded, size: 16, color: p.text),
+                        child:
+                            Icon(Icons.close_rounded, size: 16, color: p.text),
                       ),
                     ),
                   ),
@@ -857,7 +895,9 @@ class _LotCallout extends StatelessWidget {
                           pending ? '—' : '${lot.trulyAvailableSpaces}',
                           style: bigFigureStyle(p, size: 34),
                         ),
-                        unit: pending ? 'bays mapped' : 'of ${lot.totalSpaces} free',
+                        unit: pending
+                            ? 'bays mapped'
+                            : 'of ${lot.totalSpaces} free',
                       ),
                     ),
                     if (!pending)
@@ -877,9 +917,11 @@ class _LotCallout extends StatelessWidget {
                   height: 7,
                   segments: [
                     CapacitySegment(lot.trulyAvailableSpaces, p.ok, 'free'),
-                    CapacitySegment(lot.physicalOccupied, SentryColors.crimson, 'occupied'),
+                    CapacitySegment(
+                        lot.physicalOccupied, SentryColors.crimson, 'occupied'),
                     CapacitySegment(lot.allocationHeld, p.warn, 'held'),
-                    CapacitySegment(lot.physicalUnknownOrStale, p.muted, 'unknown'),
+                    CapacitySegment(
+                        lot.physicalUnknownOrStale, p.muted, 'unknown'),
                   ],
                 ),
                 const SizedBox(height: 10),

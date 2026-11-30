@@ -238,8 +238,11 @@ void main() {
           find.byKey(const Key('dashboard_system_health_card')),
           findsOneWidget,
         );
+        await tapKey(tester, 'inspect_failed_deliveries');
         await tapKey(tester, 'dead_letter_retry_DLQ-101');
         expect(find.byKey(const Key('dead_letter_retry_DLQ-101')), findsNothing);
+        await tester.tap(find.byTooltip('Close (Esc)'));
+        await settle(tester);
 
         final container = ProviderScope.containerOf(
           tester.element(find.byType(DesktopShell)),
@@ -267,6 +270,7 @@ void main() {
         );
 
         // General Password Show reveals + audits; Change updates General Password
+        await tapKey(tester, 'manage_general_password');
         await tapKey(tester, 'general_password_show_btn');
         expect(find.textContaining('SENTRY-WELCOME-2026!'), findsWidgets);
         await tapKey(tester, 'general_password_change_btn');

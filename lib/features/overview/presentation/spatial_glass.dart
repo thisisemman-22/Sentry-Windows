@@ -1,14 +1,9 @@
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import '../../../core/motion/motion.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 
-/// Floating frosted panel used across the spatial Overview.
-///
-/// Mirrors the reference's tinted-glass surfaces: dark smoked glass in OLED
-/// mode, milky glass in light mode, a soft long shadow and a hairline edge.
-/// Blur is capped at sigma 10 to keep Windows rendering at 60fps.
+/// Opaque map and dashboard surface with a theme-aware edge.
 class SpatialGlass extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -26,41 +21,15 @@ class SpatialGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
-    final fill = p.isDark
-        ? const Color(0xFF0C0D10).withValues(alpha: strong ? 0.90 : 0.78)
-        : Colors.white.withValues(alpha: strong ? 0.94 : 0.84);
-    final edge = p.isDark
-        ? Colors.white.withValues(alpha: 0.07)
-        : const Color(0xFF0F172A).withValues(alpha: 0.07);
-    return DecoratedBox(
+    return Container(
+      padding: padding,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: [
-          BoxShadow(
-            color: p.isDark
-                ? Colors.black.withValues(alpha: 0.55)
-                : const Color(0xFF0F172A).withValues(alpha: 0.14),
-            blurRadius: 34,
-            offset: const Offset(0, 16),
-            spreadRadius: -10,
-          ),
-        ],
+        color: strong ? p.subtle : p.card,
+        borderRadius:
+            BorderRadius.circular(radius >= 20 && radius < 100 ? 12 : radius),
+        border: Border.all(color: p.line),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(color: edge),
-            ),
-            child: child,
-          ),
-        ),
-      ),
+      child: child,
     );
   }
 }
@@ -82,7 +51,8 @@ class GlassTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _HoverTile(onTap: onTap, height: height, padding: padding, child: child);
+    return _HoverTile(
+        onTap: onTap, height: height, padding: padding, child: child);
   }
 }
 
@@ -151,7 +121,8 @@ class SoftChip extends StatelessWidget {
   final SoftChipTone tone;
   final IconData? icon;
 
-  const SoftChip(this.label, {super.key, this.tone = SoftChipTone.crimson, this.icon});
+  const SoftChip(this.label,
+      {super.key, this.tone = SoftChipTone.crimson, this.icon});
 
   @override
   Widget build(BuildContext context) {

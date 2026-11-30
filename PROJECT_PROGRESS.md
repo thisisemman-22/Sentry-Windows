@@ -6,6 +6,16 @@
 > **Package / Version:** `campus_parking_desktop` · `v1.0.0+1` (`pubspec.yaml`) · **Contract `1.1.0` (All 142 Endpoints Complete)**  
 > *Last Updated: November 30, 2026*
 
+## November 30, 2026 · Windows frontend redesign
+
+The administrator dashboard opens with confirmed vehicles inside, available bays, active lanes, and pending reviews. Each metric opens its operational view. B1–B5 share one interactive map, with capacity and gate charts below. Delivery retries and account controls now open on demand.
+
+The administrator and guard workspaces share a flush navigation rail, quieter cards, underlined section tabs, and a 416 px inspector. The directory masks email addresses in its list. Real-mode inspectors use the existing repositories for reset approvals, parking conflicts, guard activity, audit detail, saved report presets, recent exports, and settings history. The sign-in screen has a campus identity panel, guest check focuses the pass field, and manual entry keeps optional notes collapsed.
+
+Verification used the existing dependencies. Flutter analysis reported zero issues, all 76 tests passed, and the Windows x64 release compiled. Responsive checks covered 600×800, 1280×720, 1366×768, and 1920×1080. Light and dark dashboard renders were inspected with offline fixtures. Live service behavior requires an authenticated deployment.
+
+The pre-edit tag is `checkpoint/pre-frontend-revamp` at `eebddda`. The redesign is on `feat/codex-frontend-polish` with tag `checkpoint/post-frontend-revamp`.
+
 ---
 
 ### Quick-Reference Workspace & Agent Memory Card

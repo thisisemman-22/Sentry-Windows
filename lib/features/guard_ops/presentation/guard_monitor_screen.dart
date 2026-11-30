@@ -35,7 +35,8 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
             a.latestDecision?.outcome == 'allowed' && !a.passageConfirmed)
         .toList();
 
-    final streamItems = _buildStreamItems(sysState.visits, ops.manualGuestEntries);
+    final streamItems =
+        _buildStreamItems(sysState.visits, ops.manualGuestEntries);
     final filteredStream = streamItems.where((entry) {
       if (_streamFilter == 1) return !entry.isExit;
       if (_streamFilter == 2) return entry.isExit;
@@ -46,14 +47,15 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
       children: [
         PageIntro(
           title: 'Monitor',
-          subtitle:
-              'Live B1–B5 lot availability (read-only), camera online/offline status, and real-time entries and exits.',
+          subtitle: 'Parking availability and gate crossings.',
           actions: [
             if (config.isReal)
               OutlinedButton.icon(
                 key: const Key('guard_monitor_refresh_button'),
                 onPressed: () {
-                  ref.read(sentryScenarioProvider.notifier).refreshRealSnapshot();
+                  ref
+                      .read(sentryScenarioProvider.notifier)
+                      .refreshRealSnapshot();
                 },
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: const Text('Refresh'),
@@ -146,7 +148,8 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
           index: 3,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final camerasCard = _buildCamerasCard(context, p, sysState.devices);
+              final camerasCard =
+                  _buildCamerasCard(context, p, sysState.devices);
               final streamCard = _buildStreamCard(context, p, filteredStream);
               if (constraints.maxWidth < 980) {
                 return Column(
@@ -228,7 +231,8 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
                               ? p.warnText
                               : SentryColors.crimson),
                     ),
-                    title: '${devices[i].deviceCode} · ${devices[i].displayName}',
+                    title:
+                        '${devices[i].deviceCode} · ${devices[i].displayName}',
                     subtitle: devices[i].locationLabel,
                     badges: [
                       StatusPill.fromDeviceStatus(devices[i].effectiveStatus()),
@@ -344,8 +348,8 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
                           ),
                           KeyValueRow(
                             label: 'Timestamp (PHT)',
-                            value:
-                                ManilaTime.formatDateTime(items[i].timestampUtc),
+                            value: ManilaTime.formatDateTime(
+                                items[i].timestampUtc),
                             mono: true,
                           ),
                           KeyValueRow(
@@ -450,9 +454,8 @@ class _ReadOnlyLotCard extends StatelessWidget {
     final statusTone = lot.isOverflow
         ? PillTone.info
         : (hasSpace ? PillTone.ok : PillTone.err);
-    final statusLabel = lot.isOverflow
-        ? 'Overflow'
-        : (hasSpace ? 'Available' : 'Full');
+    final statusLabel =
+        lot.isOverflow ? 'Overflow' : (hasSpace ? 'Available' : 'Full');
 
     return SentryCard(
       key: Key('guard_monitor_lot_${lot.lotCode}'),
@@ -481,7 +484,8 @@ class _ReadOnlyLotCard extends StatelessWidget {
             lot.nearestLandmark,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: p.muted),
+            style:
+                Theme.of(context).textTheme.bodySmall?.copyWith(color: p.muted),
           ),
           const SizedBox(height: 10),
           Text(
@@ -495,19 +499,20 @@ class _ReadOnlyLotCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: lot.isOverflow ? 0.35 : ratio.clamp(0.0, 1.0),
-              minHeight: 5,
-              backgroundColor: p.subtle,
-              valueColor: AlwaysStoppedAnimation(
-                lot.isOverflow
-                    ? p.info
-                    : (hasSpace ? p.ok : SentryColors.crimson),
+          if (!lot.isOverflow && lot.totalSpaces > 0)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: ratio.clamp(0.0, 1.0),
+                minHeight: 5,
+                backgroundColor: p.subtle,
+                valueColor: AlwaysStoppedAnimation(
+                  lot.isOverflow
+                      ? p.info
+                      : (hasSpace ? p.ok : SentryColors.crimson),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

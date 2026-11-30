@@ -27,6 +27,7 @@ class _GuardManualEntryScreenState
   final TextEditingController _plateDescCtrl = TextEditingController();
   final TextEditingController _purposeIdCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
+  bool _showNotes = false;
   bool _isSubmitting = false;
   String? _feedback;
   bool _feedbackIsError = false;
@@ -89,11 +90,11 @@ class _GuardManualEntryScreenState
     );
 
     return ScreenScaffold(
+      maxWidth: 1180,
       children: [
         PageIntro(
           title: 'Manual Entry',
-          subtitle:
-              'Record gate entry by hand for guest motorcycles and visitors arriving on foot.',
+          subtitle: 'Log a visitor arriving on foot or by motorcycle.',
           actions: [
             SegmentTabs(
               keyPrefix: 'manual_entry_type',
@@ -111,7 +112,6 @@ class _GuardManualEntryScreenState
           ],
         ),
         const SizedBox(height: 22),
-
         Reveal(
           index: 1,
           child: LayoutBuilder(
@@ -151,9 +151,7 @@ class _GuardManualEntryScreenState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(
-            title: isMoto
-                ? 'Guest motorcycle entry'
-                : 'Guest on foot entry',
+            title: isMoto ? 'Guest motorcycle entry' : 'Guest on foot entry',
             subtitle: isMoto
                 ? 'Motorcycles have no campus RFID tag; record plate or description below.'
                 : 'Walk-in guests do not occupy a parking bay; record physical ID check below.',
@@ -162,6 +160,7 @@ class _GuardManualEntryScreenState
           TextField(
             key: const Key('manual_entry_guest_name_field'),
             controller: _guestNameCtrl,
+            textInputAction: TextInputAction.next,
             decoration: const InputDecoration(
               labelText: 'Guest full name *',
               hintText: 'e.g. Juan Dela Cruz',
@@ -198,15 +197,24 @@ class _GuardManualEntryScreenState
               ),
             ),
           const SizedBox(height: 14),
-          TextField(
-            key: const Key('manual_entry_notes_field'),
-            controller: _notesCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Guard notes',
-              hintText: 'Optional gate observation or escort instructions…',
+          if (!_showNotes)
+            Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                    icon: const Icon(Icons.add_comment_outlined),
+                    label: const Text('Add gate note'),
+                    onPressed: () => setState(() => _showNotes = true)))
+          else
+            TextField(
+              autofocus: true,
+              key: const Key('manual_entry_notes_field'),
+              controller: _notesCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Guard notes',
+                hintText: 'Optional gate observation or escort instructions…',
+              ),
             ),
-          ),
           if (_feedback != null) ...[
             const SizedBox(height: 16),
             Callout(
@@ -287,9 +295,8 @@ class _GuardManualEntryScreenState
                         : (entries[i].purposeAndIdCheck ?? 'Guest on Foot'),
                     badges: [
                       StatusPill(
-                        label: entries[i].isMotorcycle
-                            ? 'Motorcycle'
-                            : 'On Foot',
+                        label:
+                            entries[i].isMotorcycle ? 'Motorcycle' : 'On Foot',
                         tone: PillTone.info,
                       ),
                       if (entries[i].passCode != null)
@@ -326,7 +333,8 @@ class _GuardManualEntryScreenState
                               mono: true,
                             ),
                           if (entries[i].notes.isNotEmpty)
-                            KeyValueRow(label: 'Notes', value: entries[i].notes),
+                            KeyValueRow(
+                                label: 'Notes', value: entries[i].notes),
                           const Divider(height: 20),
                           KeyValueRow(
                             label: 'Recorded by',

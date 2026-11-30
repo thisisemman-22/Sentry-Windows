@@ -56,7 +56,6 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
           ],
         ),
         const SizedBox(height: 20),
-
         SmoothSwitcher(
           switchKey: _subTab,
           child: switch (_subTab) {
@@ -90,7 +89,8 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               key: const Key('vehicles_add_btn'),
               onPressed: sys.participantDirectory.isEmpty
                   ? null
-                  : () => _openAddVehicleDialog(actor, sys.participantDirectory),
+                  : () =>
+                      _openAddVehicleDialog(actor, sys.participantDirectory),
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('Add Vehicle'),
             ),
@@ -110,12 +110,12 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               SentryRowTile(
                 leading: PlateBadge(
                   plateText: vehicles[i].v.plateNumberDisplay,
-                  rfidUid: vehicles[i].v.rfidUid,
                   isCompact: true,
                 ),
                 title: vehicles[i].owner.fullName,
-                subtitle:
-                    '${vehicles[i].v.vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car'} · ${vehicles[i].v.vehicleCode}',
+                subtitle: vehicles[i].v.vehicleType == 'motorcycle'
+                    ? 'Motorcycle'
+                    : 'Car',
                 badges: [
                   StatusPill(
                     label: vehicles[i].v.isGateEligible
@@ -126,34 +126,6 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                         : PillTone.warn,
                   ),
                 ],
-                actions: [
-                  OutlinedButton(
-                    key: Key('edit_vehicle_${vehicles[i].v.vehicleCode}'),
-                    onPressed: () => _openEditVehicleDialog(
-                      actor,
-                      vehicles[i].owner,
-                      vehicles[i].v,
-                    ),
-                    child: const Text('Edit'),
-                  ),
-                  OutlinedButton(
-                    key: Key('remove_vehicle_${vehicles[i].v.vehicleCode}'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: SentryColors.crimson,
-                    ),
-                    onPressed: () {
-                      ref
-                          .read(sentryScenarioProvider.notifier)
-                          .editOrRemoveParticipantVehicle(
-                            actor: actor,
-                            userCode: vehicles[i].owner.userCode,
-                            vehicleCode: vehicles[i].v.vehicleCode,
-                            remove: true,
-                          );
-                    },
-                    child: const Text('Remove'),
-                  ),
-                ],
                 onTap: () => showDetailsSheet<void>(
                   context,
                   frosted: true,
@@ -161,6 +133,38 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                       '${vehicles[i].v.vehicleCode} · ${vehicles[i].owner.fullName}',
                   subtitle:
                       'Registered ${vehicles[i].v.vehicleType} credentials',
+                  actionsBuilder: (ctx) => [
+                    OutlinedButton(
+                      key: Key('edit_vehicle_${vehicles[i].v.vehicleCode}'),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _openEditVehicleDialog(
+                          actor,
+                          vehicles[i].owner,
+                          vehicles[i].v,
+                        );
+                      },
+                      child: const Text('Edit'),
+                    ),
+                    OutlinedButton(
+                      key: Key('remove_vehicle_${vehicles[i].v.vehicleCode}'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: SentryColors.crimson,
+                      ),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        ref
+                            .read(sentryScenarioProvider.notifier)
+                            .editOrRemoveParticipantVehicle(
+                              actor: actor,
+                              userCode: vehicles[i].owner.userCode,
+                              vehicleCode: vehicles[i].v.vehicleCode,
+                              remove: true,
+                            );
+                      },
+                      child: const Text('Remove'),
+                    ),
+                  ],
                   builder: (ctx) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -224,7 +228,12 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final f in const ['all', 'pending', 'approved', 'rejected'])
+                  for (final f in const [
+                    'all',
+                    'pending',
+                    'approved',
+                    'rejected'
+                  ])
                     ChoiceChip(
                       label: Text(f),
                       selected: _reqFilter == f,
@@ -451,7 +460,8 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                 ),
                 if (err != null) ...[
                   const SizedBox(height: 8),
-                  Text(err!, style: const TextStyle(color: SentryColors.crimson)),
+                  Text(err!,
+                      style: const TextStyle(color: SentryColors.crimson)),
                 ],
               ],
             ),
@@ -465,7 +475,8 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               key: const Key('add_vehicle_submit_btn'),
               onPressed: () {
                 if (vType == 'car' && plateCtrl.text.trim().isEmpty) {
-                  setModalState(() => err = 'License plate is required for cars.');
+                  setModalState(
+                      () => err = 'License plate is required for cars.');
                   return;
                 }
                 if (vType == 'motorcycle' && rfidCtrl.text.trim().isEmpty) {
@@ -631,8 +642,8 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
             children: [
               TextField(
                 controller: uidCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'RFID UID (e.g. 04AA1122)'),
+                decoration: const InputDecoration(
+                    labelText: 'RFID UID (e.g. 04AA1122)'),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -659,7 +670,8 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               if (uidCtrl.text.trim().isEmpty) return;
               ref.read(desktopOpsControllerProvider.notifier).registerRfidTag(
                     uid: uidCtrl.text,
-                    userCode: userCtrl.text.trim().isEmpty ? null : userCtrl.text,
+                    userCode:
+                        userCtrl.text.trim().isEmpty ? null : userCtrl.text,
                     vehicleCode:
                         vehCtrl.text.trim().isEmpty ? null : vehCtrl.text,
                     actor: actor,

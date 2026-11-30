@@ -1,8 +1,7 @@
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
-import '../../../core/theme/sentry_colors.dart';
-import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 
 /// Admin-only read-only `Settings` screen showing backend authentication,
@@ -12,7 +11,6 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final p = SentryPalette.of(context);
     final profile = ref.watch(authControllerProvider).profile;
     final isAdmin = profile?.role.isAdmin ?? false;
     if (!isAdmin) {
@@ -38,9 +36,24 @@ class SettingsScreen extends ConsumerWidget {
       children: [
         PageIntro(
           title: 'Settings',
-          subtitle:
-              'Read-only FastAPI session limits, JWT signing state, CORS origins, and database status.',
+          subtitle: 'Access policies and service configuration.',
           actions: [
+            if (ref.watch(appConfigProvider).isReal)
+              TextButton.icon(
+                  icon: const Icon(Icons.history),
+                  label: const Text('Change history'),
+                  onPressed: () {
+                    final repo = ref.read(adminAuditSettingsRepositoryProvider);
+                    showRecordInspector(context,
+                        title: 'Settings history',
+                        load: repo.getSettingsHistory,
+                        content: (ctx, data) => recordList(
+                            data.versions.map((v) => SentryRowTile(
+                                title: 'Version ${v['version'] ?? '—'}',
+                                subtitle:
+                                    (v['reason'] ?? v['summary'])?.toString())),
+                            empty: 'No settings changes recorded.'));
+                  }),
             OutlinedButton.icon(
               key: const Key('settings_refresh_btn'),
               onPressed: () {
@@ -171,11 +184,6 @@ class SettingsScreen extends ConsumerWidget {
                 ],
               );
             },
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Read-only configuration managed on the FastAPI server environment.',
-            style: SentryTheme.mono(fontSize: 12, color: p.muted),
           ),
         ],
       ],

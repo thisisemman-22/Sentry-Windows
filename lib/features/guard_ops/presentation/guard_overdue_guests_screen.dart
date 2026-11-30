@@ -27,8 +27,7 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
       children: [
         PageIntro(
           title: 'Overdue Guest Cars',
-          subtitle:
-              'Guest vehicles currently inside campus that did not exit before their visit window closed.',
+          subtitle: 'Vehicles still on campus after their visit ended.',
           actions: [
             StatusPill(
               key: const Key('overdue_guest_count_pill'),
@@ -39,7 +38,6 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 22),
-
         Reveal(
           index: 1,
           child: SentryCard(
@@ -87,11 +85,6 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
           'Entered ${ManilaTime.formatShort(enteredUtc)} PHT · Host: ${item.hostName}',
       badges: [
         StatusPill(
-          label: item.vehicleType.toUpperCase(),
-          tone: PillTone.neutral,
-          monospace: true,
-        ),
-        StatusPill(
           label: overdueLabel,
           tone: PillTone.err,
           monospace: true,
@@ -105,7 +98,8 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
         builder: (ctx) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            KeyValueRow(label: 'Vehicle plate', value: item.plateNumber, mono: true),
+            KeyValueRow(
+                label: 'Vehicle plate', value: item.plateNumber, mono: true),
             KeyValueRow(label: 'Vehicle type', value: item.vehicleType),
             KeyValueRow(
               label: 'Entry time (PHT)',

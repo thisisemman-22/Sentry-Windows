@@ -1,3 +1,4 @@
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -37,26 +38,26 @@ class MonitoringScreen extends ConsumerWidget {
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SegmentTabs(
-              keyPrefix: 'monitoring_subtab',
-              labels: [
-                'Live Gates',
-                'Review Cases',
-                'Entries & Exits',
-                'Cameras & Devices',
-                if (isAdmin) 'Guard Accounts',
-              ],
-              icons: [
-                Icons.sensors_rounded,
-                Icons.rule_folder_outlined,
-                Icons.history_rounded,
-                Icons.router_outlined,
-                if (isAdmin) Icons.security_rounded,
-              ],
-              selected: subTab,
-              onChanged: (i) {
-                ref.read(monitoringSubTabProvider.notifier).state = i;
-              },
-            ),
+                keyPrefix: 'monitoring_subtab',
+                labels: [
+                  'Live Gates',
+                  'Review Cases',
+                  'Entries & Exits',
+                  'Cameras & Devices',
+                  if (isAdmin) 'Guard Accounts',
+                ],
+                icons: [
+                  Icons.sensors_rounded,
+                  Icons.rule_folder_outlined,
+                  Icons.history_rounded,
+                  Icons.router_outlined,
+                  if (isAdmin) Icons.security_rounded,
+                ],
+                selected: subTab,
+                onChanged: (i) {
+                  ref.read(monitoringSubTabProvider.notifier).state = i;
+                },
+              ),
             ),
           ),
         ),
@@ -161,7 +162,50 @@ class _GuardAccountsAdminTabState
     return SentryRowTile(
       leading: MonogramAvatar(name: guard.fullName),
       title: guard.fullName,
-      subtitle: '${guard.assignedStation} · ${guard.email ?? guard.username}',
+      subtitle: guard.assignedStation,
+      onTap: ref.watch(appConfigProvider).isReal
+          ? () {
+              final repo = ref.read(adminMonitoringRepositoryProvider);
+              showDetailsSheet<void>(context,
+                  title: guard.fullName,
+                  subtitle: guard.assignedStation,
+                  builder: (ctx) => Column(children: [
+                        for (final decision in [false, true])
+                          SentryRowTile(
+                              title:
+                                  decision ? 'Decision log' : 'Guard activity',
+                              onTap: () => showRecordInspector(ctx,
+                                  title: decision
+                                      ? 'Decision log'
+                                      : 'Guard activity',
+                                  load: () => decision
+                                      ? repo.getGuardDecisionLog(guard.userId)
+                                      : repo.getGuardActivity(guard.userId),
+                                  content: (ctx, data) {
+                                    final rows = data['items'] ??
+                                        data[decision
+                                            ? 'decisions'
+                                            : 'activity'];
+                                    if (rows is! List) {
+                                      return const Text(
+                                          'No records available.');
+                                    }
+                                    return recordList(
+                                        rows.whereType<Map>().map((r) =>
+                                            SentryRowTile(
+                                                title: (r['action'] ??
+                                                        r['decision'] ??
+                                                        r['event_type'] ??
+                                                        'Gate event')
+                                                    .toString(),
+                                                subtitle: (r['reason'] ??
+                                                        r['station'])
+                                                    ?.toString())),
+                                        empty: 'No records available.');
+                                  })),
+                      ]));
+            }
+          : null,
       badges: [
         StatusPill(
           label: guard.userCode,
@@ -223,7 +267,8 @@ class _GuardAccountsAdminTabState
               TextField(
                 key: const Key('guard_dialog_code_field'),
                 controller: codeCtrl,
-                decoration: const InputDecoration(labelText: 'Guard Code (e.g. G002)'),
+                decoration:
+                    const InputDecoration(labelText: 'Guard Code (e.g. G002)'),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -241,7 +286,8 @@ class _GuardAccountsAdminTabState
               TextField(
                 key: const Key('guard_dialog_station_field'),
                 controller: stationCtrl,
-                decoration: const InputDecoration(labelText: 'Assigned Station'),
+                decoration:
+                    const InputDecoration(labelText: 'Assigned Station'),
               ),
             ],
           ),

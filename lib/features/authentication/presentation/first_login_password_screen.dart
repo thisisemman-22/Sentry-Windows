@@ -67,23 +67,6 @@ class _FirstLoginPasswordScreenState
       backgroundColor: p.bg,
       body: Stack(
         children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -0.7),
-                    radius: 1.0,
-                    colors: [
-                      SentryColors.crimson
-                          .withValues(alpha: p.isDark ? 0.14 : 0.06),
-                      p.bg.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
           Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(32),
@@ -91,7 +74,7 @@ class _FirstLoginPasswordScreenState
                 constraints: const BoxConstraints(maxWidth: 460),
                 child: SentryCard(
                   padding: const EdgeInsets.all(32),
-                  radius: 22,
+                  radius: 12,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
@@ -151,8 +134,14 @@ class _FirstLoginPasswordScreenState
                             tone: meetsLen ? PillTone.ok : PillTone.neutral,
                           ),
                           StatusPill(
-                            label: 'Passwords match',
-                            tone: matches ? PillTone.ok : PillTone.neutral,
+                            label: confirmPwd.isEmpty
+                                ? 'Confirm password'
+                                : (matches
+                                    ? 'Passwords match'
+                                    : 'Passwords differ'),
+                            tone: confirmPwd.isEmpty
+                                ? PillTone.neutral
+                                : (matches ? PillTone.ok : PillTone.warn),
                           ),
                         ],
                       ),
@@ -178,8 +167,8 @@ class _FirstLoginPasswordScreenState
                         obscureText: _obscureNew,
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.lock_outline_rounded,
-                              size: 19),
+                          prefixIcon:
+                              const Icon(Icons.lock_outline_rounded, size: 19),
                           hintText: 'Minimum 12 characters',
                           suffixIcon: IconButton(
                             onPressed: () =>

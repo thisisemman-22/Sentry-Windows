@@ -71,7 +71,7 @@ class SentryCard extends StatefulWidget {
     this.semanticLabel,
     this.color,
     this.accent,
-    this.radius = 20,
+    this.radius = 12,
     this.selected = false,
   });
 
@@ -88,8 +88,7 @@ class _SentryCardState extends State<SentryCard> {
     final p = SentryPalette.of(context);
     final interactive = widget.onTap != null;
     final lifted = interactive && (_hover || _focus);
-    final restingBorder =
-        p.isDark ? const Color(0xFF1F1F26) : p.cardBorder;
+    final restingBorder = p.line;
     final borderColor = widget.selected
         ? p.crimson
         : _focus
@@ -99,7 +98,6 @@ class _SentryCardState extends State<SentryCard> {
     final card = AnimatedContainer(
       duration: SentryMotion.of(context, SentryMotion.short),
       curve: SentryMotion.emphasized,
-      transform: Matrix4.translationValues(0, lifted ? -1.5 : 0, 0),
       padding: widget.padding,
       decoration: BoxDecoration(
         color: widget.color ?? p.card,
@@ -108,7 +106,7 @@ class _SentryCardState extends State<SentryCard> {
           color: borderColor,
           width: widget.selected || _focus ? 1.5 : 1,
         ),
-        boxShadow: lifted ? p.shadowRaised : p.shadowSoft,
+        boxShadow: lifted ? p.shadowSoft : null,
       ),
       child: widget.child,
     );
@@ -236,7 +234,7 @@ class PageIntro extends StatelessWidget {
                   child: Text(
                     title,
                     style: SentryTheme.display(
-                      fontSize: 28,
+                      fontSize: 30,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.6,
                       color: p.text,
@@ -376,8 +374,8 @@ class InfoHint extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: focused ? Border.all(color: p.crimson, width: 2) : null,
               ),
-              child: Icon(Icons.help_outline_rounded,
-                  size: size, color: p.muted),
+              child:
+                  Icon(Icons.help_outline_rounded, size: size, color: p.muted),
             );
           }),
         ),
@@ -552,14 +550,16 @@ class CapacityBar extends StatelessWidget {
                       for (final s in segments)
                         if (s.count > 0)
                           Expanded(
-                            flex: (s.count * 1000 * t).round().clamp(1, 1 << 30),
+                            flex:
+                                (s.count * 1000 * t).round().clamp(1, 1 << 30),
                             child: Container(
                               margin: const EdgeInsets.only(right: 2),
                               color: s.color,
                             ),
                           ),
                       Expanded(
-                        flex: ((1 - t) * total * 1000).round().clamp(0, 1 << 30),
+                        flex:
+                            ((1 - t) * total * 1000).round().clamp(0, 1 << 30),
                         child: ColoredBox(color: p.subtle),
                       ),
                     ],
@@ -710,28 +710,19 @@ class SegmentTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: p.subtle,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: p.line, width: 1),
-      ),
-      child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            _SegmentButton(
-              key: keyPrefix == null ? null : Key('${keyPrefix}_$i'),
-              label: labels[i],
-              icon: icons != null && i < icons!.length ? icons![i] : null,
-              selected: i == selected,
-              onTap: () => onChanged(i),
-            ),
-        ],
-      ),
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (var i = 0; i < labels.length; i++)
+          _SegmentButton(
+            key: keyPrefix == null ? null : Key('${keyPrefix}_$i'),
+            label: labels[i],
+            icon: icons != null && i < icons!.length ? icons![i] : null,
+            selected: i == selected,
+            onTap: () => onChanged(i),
+          ),
+      ],
     );
   }
 }
@@ -753,9 +744,9 @@ class _SegmentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
-    final activeBg = p.isDark ? const Color(0xFF26262E) : Colors.white;
+
     final fg = selected ? p.text : p.muted;
-    final iconColor = selected ? SentryColors.crimson : p.muted;
+    final iconColor = selected ? p.crimson : p.muted;
     return Semantics(
       selected: selected,
       button: true,
@@ -772,18 +763,10 @@ class _SegmentButton extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 36),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
-              color: selected ? activeBg : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: p.isDark ? 0.35 : 0.08),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                        spreadRadius: -1,
-                      ),
-                    ]
-                  : null,
+              border: Border(
+                  bottom: BorderSide(
+                      color: selected ? p.crimson : p.line,
+                      width: selected ? 2 : 1)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -989,7 +972,8 @@ class Callout extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       message!,
-                      style: TextStyle(fontSize: 13.5, color: t.fg, height: 1.4),
+                      style:
+                          TextStyle(fontSize: 13.5, color: t.fg, height: 1.4),
                     ),
                   ],
                 ],
@@ -1016,7 +1000,7 @@ Future<T?> showDetailsSheet<T>(
   String? subtitle,
   required WidgetBuilder builder,
   List<Widget> Function(BuildContext)? actionsBuilder,
-  double width = 520,
+  double width = 416,
   bool frosted = false,
 }) {
   final reduced = SentryMotion.reduced(context);
@@ -1025,17 +1009,15 @@ Future<T?> showDetailsSheet<T>(
     barrierDismissible: true,
     barrierLabel: 'Close details',
     barrierColor: Colors.black.withValues(alpha: frosted ? 0.28 : 0.32),
-    transitionDuration: reduced
-        ? Duration.zero
-        : Duration(milliseconds: frosted ? 220 : 380),
+    transitionDuration:
+        reduced ? Duration.zero : const Duration(milliseconds: 200),
     pageBuilder: (ctx, _, __) {
       final p = SentryPalette.of(ctx);
       final screenW = MediaQuery.sizeOf(ctx).width;
       final sheetW = (screenW - 28).clamp(280.0, width);
       final sheetBody = Material(
-        color: frosted
-            ? p.card.withValues(alpha: p.isDark ? 0.88 : 0.92)
-            : p.card,
+        color:
+            frosted ? p.card.withValues(alpha: p.isDark ? 0.88 : 0.92) : p.card,
         elevation: 0,
         borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
@@ -1256,9 +1238,8 @@ class MonogramAvatar extends StatelessWidget {
         color: highlight ? p.crimsonTint : p.subtle,
         shape: BoxShape.circle,
         border: Border.all(
-          color: highlight
-              ? SentryColors.crimson.withValues(alpha: 0.25)
-              : p.line,
+          color:
+              highlight ? SentryColors.crimson.withValues(alpha: 0.25) : p.line,
         ),
       ),
       child: Text(

@@ -71,9 +71,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     final activeTab = ref.watch(selectedDesktopTabProvider);
     final collapsed = ref.watch(sidebarCollapsedProvider);
     final role = ref.watch(authControllerProvider).role;
-    final visibleTabs = DesktopNavTab.values
-        .where((t) => t.isVisibleFor(role))
-        .toList();
+    final visibleTabs =
+        DesktopNavTab.values.where((t) => t.isVisibleFor(role)).toList();
     final effectiveTab =
         visibleTabs.contains(activeTab) ? activeTab : visibleTabs.first;
 
@@ -258,28 +257,25 @@ class _Sidebar extends ConsumerWidget {
     final visibleTabs = DesktopNavTab.values
         .where((t) => t.isVisibleFor(profile.role))
         .toList();
-    final kpis = ref.watch(
-        sentryScenarioProvider.select((s) => s.computeDashboardKpis()));
+    final kpis = ref
+        .watch(sentryScenarioProvider.select((s) => s.computeDashboardKpis()));
     final overdueGuestCount = ref.watch(desktopOpsControllerProvider.select(
         (o) => o.guestVisitRequests.where((g) => g.isOverdue()).length));
-    final width = collapsed ? 84.0 : 252.0;
-    final railColor =
-        floating && p.isDark ? const Color(0xEB121215) : p.card;
+    final width = collapsed ? 76.0 : 236.0;
+    final railColor = floating && p.isDark ? const Color(0xEB121215) : p.card;
 
     return AnimatedContainer(
       key: floating ? const Key('floating_sidebar_rail') : null,
       duration: SentryMotion.of(context, SentryMotion.medium),
       curve: SentryMotion.emphasized,
-      margin: floating ? const EdgeInsets.fromLTRB(12, 12, 0, 12) : EdgeInsets.zero,
+      margin: EdgeInsets.zero,
       width: width,
       decoration: BoxDecoration(
         color: railColor,
-        borderRadius: BorderRadius.circular(floating ? 20 : 0),
-        border: floating ? Border.all(color: p.line, width: 1) : null,
-        boxShadow: floating ? p.shadowSoft : null,
+        border: Border(right: BorderSide(color: p.line)),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(floating ? 19 : 0),
+        borderRadius: BorderRadius.zero,
         child: OverflowBox(
           alignment: Alignment.topLeft,
           minWidth: width,
@@ -319,7 +315,7 @@ class _Sidebar extends ConsumerWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'BATSTATEU TNEU · ALANGILAN',
+                              'Alangilan campus',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: SentryTheme.eyebrow(color: p.muted)
@@ -446,8 +442,7 @@ class _Sidebar extends ConsumerWidget {
                                     onTap: onToggleTheme,
                                     borderRadius: BorderRadius.circular(12),
                                     child: AnimatedContainer(
-                                      duration: SentryMotion.of(
-                                          context,
+                                      duration: SentryMotion.of(context,
                                           const Duration(milliseconds: 180)),
                                       curve: Curves.easeOutCubic,
                                       padding: const EdgeInsets.symmetric(
@@ -465,9 +460,9 @@ class _Sidebar extends ConsumerWidget {
                                                 context, SentryMotion.medium),
                                             transitionBuilder: (c, a) =>
                                                 RotationTransition(
-                                              turns: Tween(
-                                                      begin: 0.75, end: 1.0)
-                                                  .animate(a),
+                                              turns:
+                                                  Tween(begin: 0.75, end: 1.0)
+                                                      .animate(a),
                                               child: FadeTransition(
                                                   opacity: a, child: c),
                                             ),
@@ -604,15 +599,18 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
         .toList();
     final people = (!isAdmin || q.isEmpty)
         ? const []
-        : sys.participantDirectory.where((u) {
-            final plates = u.vehicles
-                .map((v) => (v.plateNumberDisplay ?? '').toUpperCase())
-                .join(' ');
-            return u.userCode.contains(q) ||
-                u.fullName.toUpperCase().contains(q) ||
-                plates.contains(q) ||
-                plates.replaceAll(' ', '').contains(q.replaceAll(' ', ''));
-          }).take(6).toList();
+        : sys.participantDirectory
+            .where((u) {
+              final plates = u.vehicles
+                  .map((v) => (v.plateNumberDisplay ?? '').toUpperCase())
+                  .join(' ');
+              return u.userCode.contains(q) ||
+                  u.fullName.toUpperCase().contains(q) ||
+                  plates.contains(q) ||
+                  plates.replaceAll(' ', '').contains(q.replaceAll(' ', ''));
+            })
+            .take(6)
+            .toList();
 
     void go(DesktopNavTab tab) {
       ref.read(selectedDesktopTabProvider.notifier).state = tab;
@@ -658,9 +656,9 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                       title: Text(t.title),
                       subtitle: Text(t.subtitle,
                           maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Text(
-                          'Ctrl+${visibleRoleTabs.indexOf(t) + 1}',
-                          style: SentryTheme.mono(fontSize: 12, color: p.muted)),
+                      trailing: Text('Ctrl+${visibleRoleTabs.indexOf(t) + 1}',
+                          style:
+                              SentryTheme.mono(fontSize: 12, color: p.muted)),
                       onTap: () => go(t),
                     ),
                   for (final u in people)
@@ -739,8 +737,8 @@ class _NavItemState extends State<_NavItem> {
 
     final badge = widget.badge > 0
         ? AnimatedContainer(
-            duration: SentryMotion.of(
-                context, const Duration(milliseconds: 180)),
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 180)),
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             constraints: const BoxConstraints(minWidth: 24),
@@ -777,12 +775,12 @@ class _NavItemState extends State<_NavItem> {
             borderRadius: BorderRadius.circular(14),
             focusColor: p.crimson.withValues(alpha: 0.14),
             child: AnimatedContainer(
-              duration: SentryMotion.of(
-                  context, const Duration(milliseconds: 180)),
+              duration:
+                  SentryMotion.of(context, const Duration(milliseconds: 180)),
               curve: Curves.easeOutCubic,
               height: 42,
-              padding: EdgeInsets.symmetric(
-                  horizontal: widget.collapsed ? 0 : 12),
+              padding:
+                  EdgeInsets.symmetric(horizontal: widget.collapsed ? 0 : 12),
               decoration: BoxDecoration(
                 color: sel
                     ? SentryColors.crimson
@@ -794,10 +792,8 @@ class _NavItemState extends State<_NavItem> {
                   ? Stack(
                       alignment: Alignment.center,
                       children: [
-                        Icon(
-                            sel ? widget.tab.selectedIcon : widget.tab.icon,
-                            size: 21,
-                            color: iconColor),
+                        Icon(sel ? widget.tab.selectedIcon : widget.tab.icon,
+                            size: 21, color: iconColor),
                         if (widget.badge > 0)
                           Positioned(
                             top: 7,
@@ -827,10 +823,8 @@ class _NavItemState extends State<_NavItem> {
                           ),
                         ),
                         SizedBox(width: sel ? 9 : 12),
-                        Icon(
-                            sel ? widget.tab.selectedIcon : widget.tab.icon,
-                            size: 19,
-                            color: iconColor),
+                        Icon(sel ? widget.tab.selectedIcon : widget.tab.icon,
+                            size: 19, color: iconColor),
                         const SizedBox(width: 11),
                         Expanded(
                           child: Text(
@@ -861,9 +855,8 @@ class _NavItemState extends State<_NavItem> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Tooltip(
-        message: widget.collapsed
-            ? '${widget.tab.title}  ·  $shortcut'
-            : shortcut,
+        message:
+            widget.collapsed ? '${widget.tab.title}  ·  $shortcut' : shortcut,
         waitDuration: const Duration(milliseconds: 700),
         preferBelow: false,
         child: item,
@@ -881,8 +874,7 @@ class _OperatorChip extends ConsumerWidget {
     final parts = profile.fullName.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty) return '?';
     final first = parts.first.isNotEmpty ? parts.first[0] : '';
-    final last =
-        parts.length > 1 && parts.last.isNotEmpty ? parts.last[0] : '';
+    final last = parts.length > 1 && parts.last.isNotEmpty ? parts.last[0] : '';
     return (first + last).toUpperCase();
   }
 
@@ -1075,8 +1067,9 @@ class _OperatorChip extends ConsumerWidget {
     );
   }
 
-  String _roleLabel() =>
-      profile.role.isAdmin ? 'Administrator' : 'Guard · ${profile.assignedStation}';
+  String _roleLabel() => profile.role.isAdmin
+      ? 'Administrator'
+      : 'Guard · ${profile.assignedStation}';
 }
 
 // ---------------------------------------------------------------------------
@@ -1095,15 +1088,14 @@ class _TopBar extends ConsumerWidget {
     final config = ref.watch(appConfigProvider);
     final themeMode = ref.watch(themeModeProvider);
     final role = ref.watch(authControllerProvider).role;
-    final visibleTabs = DesktopNavTab.values
-        .where((t) => t.isVisibleFor(role))
-        .toList();
+    final visibleTabs =
+        DesktopNavTab.values.where((t) => t.isVisibleFor(role)).toList();
     final rawTab = ref.watch(selectedDesktopTabProvider);
     final activeTab = visibleTabs.contains(rawTab) ? rawTab : visibleTabs.first;
     final wide = MediaQuery.sizeOf(context).width >= 1180;
 
     return Container(
-      height: 54,
+      height: 56,
       padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24),
       decoration: BoxDecoration(
         color: p.bg,
@@ -1213,8 +1205,7 @@ class _TopBar extends ConsumerWidget {
             )
           else if (!isMobile)
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: p.subtle,
                 borderRadius: BorderRadius.circular(999),
@@ -1315,11 +1306,14 @@ class _ConnectionStatus extends StatelessWidget {
                   color: text,
                 ),
               ),
-              if (!isMobile && wsState.lastSyncedAtUtc != null && isConnected) ...[
+              if (!isMobile &&
+                  wsState.lastSyncedAtUtc != null &&
+                  isConnected) ...[
                 const SizedBox(width: 6),
                 Text(
                   'synced ${ManilaTime.formatTimeOnly(wsState.lastSyncedAtUtc)}',
-                  style: TextStyle(fontSize: 12, color: text.withValues(alpha: 0.8)),
+                  style: TextStyle(
+                      fontSize: 12, color: text.withValues(alpha: 0.8)),
                 ),
               ],
               if (!isMobile && !isConnected) ...[

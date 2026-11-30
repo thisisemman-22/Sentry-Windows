@@ -1,3 +1,4 @@
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -25,10 +26,17 @@ class GuardReviewsScreen extends ConsumerStatefulWidget {
 class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
   String? _selectedCaseId;
   int _filterIndex = 0; // 0 = all, 1 = pending, 2 = resolved
-  final TextEditingController _reasonCtrl = TextEditingController(
-    text:
-        'Verified student ID card and physical vehicle credentials at Gate 1 booth.',
-  );
+  final _reasonCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (ref.read(appConfigProvider).isMock) {
+      _reasonCtrl.text =
+          'Verified student ID card and physical vehicle credentials at Gate 1 booth.';
+    }
+  }
+
   int? _capturedExpectedVersion;
   String? _submissionFeedback;
   bool _submissionIsError = false;
@@ -42,6 +50,10 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
 
   void _selectCase(GuardReviewQueueItem item) {
     setState(() {
+      if (_selectedCaseId != item.reviewCaseId &&
+          ref.read(appConfigProvider).isReal) {
+        _reasonCtrl.clear();
+      }
       _selectedCaseId = item.reviewCaseId;
       _capturedExpectedVersion = item.currentAttemptVersion;
       _submissionFeedback = null;
@@ -83,8 +95,7 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
         _capturedExpectedVersion = result.data!.currentAttemptVersion;
       } else {
         _submissionIsError = true;
-        _submissionFeedback =
-            '${result.error!.code}: ${result.error!.message}';
+        _submissionFeedback = '${result.error!.code}: ${result.error!.message}';
       }
     });
   }
@@ -120,8 +131,64 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
         PageIntro(
           title: isGuard ? 'Review Queue' : 'Guard reviews',
           subtitle:
-              'Unresolved cases needing a check: unmatched plates, face issues, Lot B5 exits, and guest plate mismatches.',
+              'Select a case to inspect its evidence and decision history.',
           actions: [
+            if (isGuard && ref.watch(appConfigProvider).isReal)
+              OutlinedButton.icon(
+                  icon: const Icon(Icons.assignment_ind_outlined),
+                  label: const Text('Case assignments'),
+                  onPressed: () {
+                    final repo = ref.read(guardOpsRepositoryProvider);
+                    showRecordInspector(context,
+                        title: 'Case assignments',
+                        load: repo.listCases,
+                        content: (ctx, data) => recordList(data.cases.map((c) {
+                              final type = c['case_type']?.toString(),
+                                  id = c['case_id']?.toString();
+                              final status =
+                                  c['status']?.toString() ?? 'Unknown';
+                              final claim =
+                                  status == 'open' || status == 'pending';
+                              return SentryRowTile(
+                                  title: (c['plate_text'] ??
+                                          c['plate_number'] ??
+                                          c['reason'] ??
+                                          type ??
+                                          'Review case')
+                                      .toString(),
+                                  subtitle: status,
+                                  actions: [
+                                    if (type != null &&
+                                        id != null &&
+                                        (claim || status == 'claimed'))
+                                      TextButton(
+                                          child:
+                                              Text(claim ? 'Claim' : 'Release'),
+                                          onPressed: () async {
+                                            Navigator.pop(ctx);
+                                            final result = claim
+                                                ? await repo.claimCase(
+                                                    caseType: type, caseId: id)
+                                                : await repo.releaseCase(
+                                                    caseType: type, caseId: id);
+                                            if (context.mounted) {
+                                              showSentryToast(
+                                                  context,
+                                                  result.ok
+                                                      ? (claim
+                                                          ? 'Case claimed'
+                                                          : 'Case released')
+                                                      : (result
+                                                              .error?.message ??
+                                                          'Unable to update assignment'),
+                                                  tone: result.ok
+                                                      ? PillTone.ok
+                                                      : PillTone.err);
+                                            }
+                                          }),
+                                  ]);
+                            }), empty: 'No case assignments.'));
+                  }),
             if (!isGuard)
               const StatusPill(
                 key: Key('resolved_by_guards_badge'),
@@ -141,7 +208,6 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
           ],
         ),
         const SizedBox(height: 24),
-
         LayoutBuilder(
           builder: (context, constraints) {
             final queueColumn = Column(
@@ -672,13 +738,6 @@ class _ReviewCaseCard extends StatelessWidget {
           Text(
             _GuardReviewsScreenState._humanReasonTitle(item.reasonCode),
             style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            item.reasonMessage,
-            style: Theme.of(context).textTheme.bodySmall,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),

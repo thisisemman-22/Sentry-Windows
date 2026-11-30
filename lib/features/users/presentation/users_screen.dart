@@ -1,3 +1,4 @@
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -57,8 +58,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       children: [
         PageIntro(
           title: 'Users',
-          subtitle:
-              'Search accounts, reset forgotten passwords, register members, and manage RA 10173 face enrollment.',
+          subtitle: 'Campus accounts and enrollment.',
           actions: [
             SegmentTabs(
               keyPrefix: 'users_subtab',
@@ -81,11 +81,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
           ],
         ),
         const SizedBox(height: 20),
-
         SmoothSwitcher(
           switchKey: subTab,
           child: switch (subTab) {
-            0 => _buildDirectoryTab(context, p, profile, sysState, opsState),
+            0 => _buildDirectoryTab(context, p, profile, sysState),
             1 => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -173,7 +172,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     SentryPalette p,
     ProfileDto actor,
     dynamic sysState,
-    dynamic opsState,
   ) {
     final opsCtrl = ref.read(desktopOpsControllerProvider.notifier);
     final dir = (sysState.participantDirectory as List<ParticipantUserDto>);
@@ -212,99 +210,148 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       return true;
     }).toList();
 
-    final GeneralPasswordConfigDto? gp = opsState.generalPassword;
-    final revealed = gp?.revealedValue;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // General Password Control Bar
-        SentryCard(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 10,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: p.crimsonTint,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.key_outlined,
-                      size: 18,
-                      color: p.crimson,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'General First-Login Password',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        revealed ?? gp?.maskedValue ?? '••••••••••••',
-                        key: const Key('general_password_display_text'),
-                        style: SentryTheme.mono(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: revealed != null ? p.crimson : p.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(width: 6),
-                  const InfoHint(
-                    'Temporary password assigned on account creation or reset (24h expiry). Showing clears on hide.',
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    key: const Key('general_password_show_btn'),
-                    onPressed: () async {
-                      if (revealed != null) {
-                        opsCtrl.hideGeneralPassword();
-                      } else {
-                        await opsCtrl.revealGeneralPassword(actor: actor);
-                      }
-                    },
-                    icon: Icon(
-                      revealed != null
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      size: 16,
-                    ),
-                    label: Text(revealed != null ? 'Hide' : 'Show'),
-                  ),
-                  FilledButton(
-                    key: const Key('general_password_change_btn'),
-                    onPressed: () => _openChangeGeneralPasswordDialog(actor),
-                    child: const Text('Change'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Directory Card
+        if (ref.watch(appConfigProvider).isReal)
+          Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                  icon: const Icon(Icons.pending_actions_outlined),
+                  label: const Text('Reset approvals'),
+                  onPressed: () {
+                    final repo = ref.read(adminUsersRepositoryProvider);
+                    showRecordInspector(context,
+                        title: 'Password reset approvals',
+                        load: repo.listPasswordResets,
+                        content: (ctx, data) => recordList(
+                            data.approvals.map((a) => SentryRowTile(
+                                    title: a.reason.isEmpty
+                                        ? 'Password reset'
+                                        : a.reason,
+                                    subtitle: a.createdAtUtc == null
+                                        ? null
+                                        : ManilaTime.formatDateTime(
+                                            a.createdAtUtc!),
+                                    badges: [
+                                      StatusPill(
+                                          label: a.status,
+                                          tone: PillTone.neutral)
+                                    ],
+                                    actions: [
+                                      if (a.status == 'pending' &&
+                                          a.requestedByUserId != actor.userId &&
+                                          a.targetUserId != actor.userId)
+                                        OutlinedButton(
+                                            child: const Text('Review request'),
+                                            onPressed: () async {
+                                              final approved = await showDialog<
+                                                      bool>(
+                                                  context: ctx,
+                                                  builder: (dialog) =>
+                                                      AlertDialog(
+                                                          title: const Text(
+                                                              'Approve password reset?'),
+                                                          content: Text(
+                                                              'Target account: ${a.targetUserId}\nReason: ${a.reason}'),
+                                                          actions: [
+                                                            TextButton(
+                                                                onPressed: () =>
+                                                                    Navigator.pop(
+                                                                        dialog,
+                                                                        false),
+                                                                child: const Text(
+                                                                    'Cancel')),
+                                                            FilledButton(
+                                                                onPressed: () =>
+                                                                    Navigator.pop(
+                                                                        dialog,
+                                                                        true),
+                                                                child: const Text(
+                                                                    'Approve reset')),
+                                                          ]));
+                                              if (approved != true ||
+                                                  !ctx.mounted) {
+                                                return;
+                                              }
+                                              Navigator.pop(ctx);
+                                              final response = await repo
+                                                  .approvePasswordReset(
+                                                      a.approvalId);
+                                              if (context.mounted) {
+                                                showSentryToast(
+                                                    context,
+                                                    response.ok
+                                                        ? 'Reset approved'
+                                                        : response.error
+                                                                ?.message ??
+                                                            'Approval failed',
+                                                    tone: response.ok
+                                                        ? PillTone.ok
+                                                        : PillTone.err);
+                                              }
+                                            }),
+                                    ])),
+                            empty: 'No reset requests.'));
+                  })),
+        Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+                key: const Key('manage_general_password'),
+                icon: const Icon(Icons.key_outlined),
+                label: const Text('First-login password'),
+                onPressed: () async {
+                  await showDetailsSheet<void>(context,
+                      title: 'General first-login password',
+                      subtitle:
+                          'Temporary password for newly created or reset accounts.',
+                      builder: (ctx) => Consumer(builder: (ctx, ref, _) {
+                            final gp = ref
+                                .watch(desktopOpsControllerProvider)
+                                .generalPassword;
+                            final revealed = gp?.revealedValue;
+                            return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SelectableText(
+                                      revealed ?? gp?.maskedValue ?? '••••••••',
+                                      key: const Key(
+                                          'general_password_display_text'),
+                                      style: SentryTheme.mono(
+                                          fontSize: 18, color: p.text)),
+                                  const SizedBox(height: 16),
+                                  Wrap(spacing: 8, runSpacing: 8, children: [
+                                    OutlinedButton(
+                                        key: const Key(
+                                            'general_password_show_btn'),
+                                        child: Text(
+                                            revealed == null ? 'Show' : 'Hide'),
+                                        onPressed: () async {
+                                          if (revealed != null) {
+                                            opsCtrl.hideGeneralPassword();
+                                            return;
+                                          }
+                                          await opsCtrl.revealGeneralPassword(
+                                              actor: actor);
+                                          if (!ctx.mounted && mounted) {
+                                            opsCtrl.hideGeneralPassword();
+                                          }
+                                        }),
+                                    FilledButton(
+                                        key: const Key(
+                                            'general_password_change_btn'),
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          _openChangeGeneralPasswordDialog(
+                                              actor);
+                                        },
+                                        child: const Text('Change password')),
+                                  ]),
+                                ]);
+                          }));
+                  if (mounted) opsCtrl.hideGeneralPassword();
+                })),
+        const SizedBox(height: 12),
         SentryCard(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -334,13 +381,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Role'),
                       items: const [
-                        DropdownMenuItem(value: 'all', child: Text('All roles')),
-                        DropdownMenuItem(value: 'student', child: Text('Student')),
-                        DropdownMenuItem(value: 'faculty', child: Text('Faculty')),
+                        DropdownMenuItem(
+                            value: 'all', child: Text('All roles')),
+                        DropdownMenuItem(
+                            value: 'student', child: Text('Student')),
+                        DropdownMenuItem(
+                            value: 'faculty', child: Text('Faculty')),
                         DropdownMenuItem(value: 'staff', child: Text('Staff')),
                         DropdownMenuItem(value: 'guard', child: Text('Guard')),
                         DropdownMenuItem(
-                            value: 'administrator', child: Text('Administrator')),
+                            value: 'administrator',
+                            child: Text('Administrator')),
                       ],
                       onChanged: (v) {
                         if (v != null) setState(() => _roleFilter = v);
@@ -357,7 +408,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                       items: const [
                         DropdownMenuItem(
                             value: 'all', child: Text('All statuses')),
-                        DropdownMenuItem(value: 'active', child: Text('Active')),
+                        DropdownMenuItem(
+                            value: 'active', child: Text('Active')),
                         DropdownMenuItem(
                             value: 'suspended', child: Text('Suspended')),
                         DropdownMenuItem(
@@ -394,7 +446,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         highlight: u.roleCode == 'administrator',
                       ),
                       title: u.fullName,
-                      subtitle: '${u.roleCode} · ${u.email}',
+                      subtitle:
+                          '${u.roleCode} · ${maskIdentifierForReport(u.email)}',
                       badges: [
                         StatusPill(
                           label: u.userCode,
@@ -790,7 +843,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 ),
                 if (err != null) ...[
                   const SizedBox(height: 8),
-                  Text(err!, style: const TextStyle(color: SentryColors.crimson)),
+                  Text(err!,
+                      style: const TextStyle(color: SentryColors.crimson)),
                 ],
               ],
             ),
@@ -803,7 +857,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             FilledButton(
               onPressed: () {
                 if (vType == 'car' && plateCtrl.text.trim().isEmpty) {
-                  setModalState(() => err = 'Plate number is required for cars.');
+                  setModalState(
+                      () => err = 'Plate number is required for cars.');
                   return;
                 }
                 if (vType == 'motorcycle' && rfidCtrl.text.trim().isEmpty) {

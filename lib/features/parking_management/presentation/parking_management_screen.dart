@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'package:file_selector/file_selector.dart';
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -124,8 +127,54 @@ class _ParkingManagementScreenState
 
     return ScreenScaffold(
       children: [
-        const PageIntro(
+        PageIntro(
           title: 'Parking map',
+          actions: [
+            if (isAdmin && config.isReal) ...[
+              TextButton.icon(
+                  icon: const Icon(Icons.report_outlined),
+                  label: const Text('Conflicts'),
+                  onPressed: () {
+                    final repo = ref.read(parkingRepositoryProvider);
+                    showRecordInspector(context,
+                        title: 'Parking conflicts',
+                        load: repo.listParkingConflicts,
+                        content: (ctx, data) => recordList(
+                            data.conflicts.map((c) => SentryRowTile(
+                                title: (c['space_code'] ??
+                                        c['slot_code'] ??
+                                        'Parking conflict')
+                                    .toString(),
+                                subtitle: (c['reason'] ?? c['lot_code'])
+                                    ?.toString())),
+                            empty: 'No parking conflicts.'));
+                  }),
+              OutlinedButton.icon(
+                  icon: const Icon(Icons.download_outlined),
+                  label: const Text('Slot table CSV'),
+                  onPressed: () async {
+                    final repo = ref.read(parkingRepositoryProvider);
+                    try {
+                      final dest = await getSaveLocation(
+                          suggestedName: 'campus-slot-table.csv');
+                      if (dest == null) return;
+                      final response = await repo.downloadAdminSlotTableCsv();
+                      if (!response.ok || response.data == null) {
+                        throw StateError('Download unavailable');
+                      }
+                      await File(dest.path).writeAsBytes(response.data!);
+                      if (context.mounted) {
+                        showSentryToast(context, 'Slot table saved');
+                      }
+                    } catch (_) {
+                      if (context.mounted) {
+                        showSentryToast(context, 'Unable to save slot table',
+                            tone: PillTone.err);
+                      }
+                    }
+                  }),
+            ]
+          ],
           subtitle:
               'BatStateU Alangilan parking blueprints (Lots B1–B5) and campus rules.',
         ),
@@ -378,8 +427,8 @@ class _ParkingManagementScreenState
                     KeyValueRow(
                       label: 'Reservation',
                       value: space.allocationStatus,
-                      trailing:
-                          StatusPill.fromAllocationSpace(space.allocationStatus),
+                      trailing: StatusPill.fromAllocationSpace(
+                          space.allocationStatus),
                     ),
                     KeyValueRow(
                       label: 'Vehicle',
@@ -471,7 +520,8 @@ class _ParkingManagementScreenState
                         Material(
                           type: MaterialType.transparency,
                           child: SwitchListTile(
-                            key: Key('b1_slot_active_switch_${space.spaceCode}'),
+                            key:
+                                Key('b1_slot_active_switch_${space.spaceCode}'),
                             contentPadding: EdgeInsets.zero,
                             title: const Text('Slot Active (Allocatable)'),
                             value: space.isBayActive,
@@ -488,13 +538,12 @@ class _ParkingManagementScreenState
                         ),
                         const SizedBox(height: 6),
                         OutlinedButton.icon(
-                          key: Key(
-                              'b1_manual_status_toggle_${space.spaceCode}'),
+                          key:
+                              Key('b1_manual_status_toggle_${space.spaceCode}'),
                           onPressed: () {
-                            final nextStatus =
-                                space.physicalStatus == 'vacant'
-                                    ? 'occupied'
-                                    : 'vacant';
+                            final nextStatus = space.physicalStatus == 'vacant'
+                                ? 'occupied'
+                                : 'vacant';
                             ref
                                 .read(sentryScenarioProvider.notifier)
                                 .toggleLotB1SpaceManual(
@@ -705,7 +754,9 @@ class _ParkingManagementScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < SentryFixtures.buildingPriorityRows.length; i++) ...[
+          for (var i = 0;
+              i < SentryFixtures.buildingPriorityRows.length;
+              i++) ...[
             if (i > 0) Divider(color: p.line, height: 22),
             Builder(builder: (context) {
               final row = SentryFixtures.buildingPriorityRows[i];
@@ -782,8 +833,7 @@ class _LotTabPill extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: AnimatedContainer(
-          duration:
-              SentryMotion.of(context, const Duration(milliseconds: 180)),
+          duration: SentryMotion.of(context, const Duration(milliseconds: 180)),
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(

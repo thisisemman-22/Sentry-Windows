@@ -27,8 +27,7 @@ class GuardGuestCheckScreen extends ConsumerStatefulWidget {
       _GuardGuestCheckScreenState();
 }
 
-class _GuardGuestCheckScreenState
-    extends ConsumerState<GuardGuestCheckScreen> {
+class _GuardGuestCheckScreenState extends ConsumerState<GuardGuestCheckScreen> {
   final TextEditingController _codeCtrl = TextEditingController();
   bool _isBusy = false;
   bool _idChecked = true;
@@ -56,7 +55,8 @@ class _GuardGuestCheckScreenState
         _countdownTimer?.cancel();
         return;
       }
-      final until = ref.read(desktopOpsControllerProvider).guestPassLockoutUntilUtc;
+      final until =
+          ref.read(desktopOpsControllerProvider).guestPassLockoutUntilUtc;
       if (until == null || !DateTime.now().toUtc().isBefore(until)) {
         _countdownTimer?.cancel();
         _countdownTimer = null;
@@ -202,11 +202,11 @@ class _GuardGuestCheckScreenState
     final normalizedPreview = normalizeGuestPassCode(_codeCtrl.text);
 
     return ScreenScaffold(
+      maxWidth: 800,
       children: [
         const PageIntro(
           title: 'Guest Check',
-          subtitle:
-              'Look up an approved BSUAL guest code, match the guest\'s physical ID, then Confirm so the gate can open by plate.',
+          subtitle: 'Enter the visitor’s pass code, then check their ID.',
           actions: [
             InfoHint(
               'Accepts 4 digits after the fixed BSUAL- prefix or pasted full codes '
@@ -268,6 +268,9 @@ class _GuardGuestCheckScreenState
                           child: TextField(
                             key: const Key('guest_check_code_field'),
                             controller: _codeCtrl,
+                            autofocus: true,
+                            style:
+                                SentryTheme.mono(fontSize: 22, color: p.text),
                             enabled: !isLockedOut && !_isBusy,
                             textInputAction: TextInputAction.search,
                             onChanged: (_) => setState(() {}),
@@ -477,7 +480,8 @@ class _GuardGuestCheckScreenState
                       value: _idChecked,
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text('Physical ID verified against guest name'),
+                      title:
+                          const Text('Physical ID verified against guest name'),
                       onChanged: _isBusy
                           ? null
                           : (v) => setState(() => _idChecked = v == true),
@@ -506,7 +510,8 @@ class _GuardGuestCheckScreenState
                         onPressed: _isBusy
                             ? null
                             : () => _reportMismatch(context, lookup),
-                        icon: const Icon(Icons.report_problem_outlined, size: 18),
+                        icon:
+                            const Icon(Icons.report_problem_outlined, size: 18),
                         label: const Text('Report Mismatch'),
                       ),
                       FilledButton.icon(

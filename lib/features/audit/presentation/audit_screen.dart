@@ -1,3 +1,4 @@
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -40,6 +41,7 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
       );
     }
 
+    if (ref.watch(appConfigProvider).isReal) return const _LiveAudit();
     final sysState = ref.watch(sentryScenarioProvider);
     final q = _searchQuery.trim().toLowerCase();
     final filtered = sysState.auditLogs.where((log) {
@@ -156,5 +158,163 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
         );
       },
     );
+  }
+}
+
+typedef _AuditFilter = ({
+  String? target,
+  String? result,
+  String? role,
+  String query,
+  int offset
+});
+final _facets = FutureProvider.autoDispose(
+    (ref) => ref.watch(adminAuditSettingsRepositoryProvider).getAuditFacets());
+final _entries = FutureProvider.autoDispose.family((ref, _AuditFilter f) => ref
+    .watch(adminAuditSettingsRepositoryProvider)
+    .listAudit(
+        targetType: f.target,
+        result: f.result,
+        actorRole: f.role,
+        q: f.query,
+        limit: 50,
+        offset: f.offset));
+
+class _LiveAudit extends ConsumerStatefulWidget {
+  const _LiveAudit();
+  @override
+  ConsumerState<_LiveAudit> createState() => _LiveAuditState();
+}
+
+class _LiveAuditState extends ConsumerState<_LiveAudit> {
+  String? target, result, role;
+  String query = '';
+  int offset = 0;
+  void filter(VoidCallback update) => setState(() {
+        update();
+        offset = 0;
+      });
+  @override
+  Widget build(BuildContext context) {
+    final facets = ref.watch(_facets);
+    final args = (
+      target: target,
+      result: result,
+      role: role,
+      query: query,
+      offset: offset
+    );
+    final entries = ref.watch(_entries(args));
+    return ScreenScaffold(children: [
+      const PageIntro(
+          title: 'Audit log',
+          subtitle: 'Security and administrative activity.'),
+      const SizedBox(height: 20),
+      TextField(
+          key: const Key('audit_search_field'),
+          decoration: const InputDecoration(
+              labelText: 'Search audit log',
+              hintText: 'Press Enter to search',
+              prefixIcon: Icon(Icons.search)),
+          onSubmitted: (v) => filter(() => query = v.trim()),
+          onChanged: (v) {
+            if (v.isEmpty && query.isNotEmpty) filter(() => query = '');
+          }),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final r in [null, 'administrator', 'guard'])
+          FilterChip(
+              key: Key('audit_role_filter_${r ?? 'all'}'),
+              label: Text(r ?? 'All roles'),
+              selected: role == r,
+              onSelected: (_) => filter(() => role = r)),
+        for (final t in facets.valueOrNull?.data?.targetTypes ?? <String>[])
+          FilterChip(
+              label: Text(t),
+              selected: target == t,
+              onSelected: (v) => filter(() => target = v ? t : null)),
+        for (final r in facets.valueOrNull?.data?.results ?? <String>[])
+          FilterChip(
+              label: Text(r),
+              selected: result == r,
+              onSelected: (v) => filter(() => result = v ? r : null)),
+      ]),
+      const SizedBox(height: 16),
+      entries.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (_, __) => TextButton(
+              onPressed: () => ref.invalidate(_entries(args)),
+              child: const Text('Retry audit log')),
+          data: (response) {
+            if (!response.ok) {
+              return EmptyState(
+                  icon: Icons.history,
+                  title: 'Audit log unavailable',
+                  message: response.error?.message ?? 'Check the connection.',
+                  action: OutlinedButton(
+                      onPressed: () {
+                        ref.invalidate(_entries(args));
+                        ref.invalidate(_facets);
+                      },
+                      child: const Text('Retry')));
+            }
+            final rows = response.data?.items ?? [];
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  recordList(
+                      rows.map((entry) => SentryRowTile(
+                          title: entry.action.replaceAll('_', ' '),
+                          subtitle: entry.createdAtUtc == null
+                              ? entry.actor
+                              : ManilaTime.formatDateTime(entry.createdAtUtc!),
+                          badges: [
+                            if (entry.result != null)
+                              StatusPill(
+                                  label: entry.result!, tone: PillTone.neutral)
+                          ],
+                          onTap: () {
+                            final repo =
+                                ref.read(adminAuditSettingsRepositoryProvider);
+                            showRecordInspector(context,
+                                title: entry.action.replaceAll('_', ' '),
+                                load: () => repo.getAuditDetail(entry.auditId),
+                                content: (ctx, d) => Column(children: [
+                                      KeyValueRow(
+                                          label: 'Operator',
+                                          value: d.actor ?? 'Unknown'),
+                                      KeyValueRow(
+                                          label: 'Resource',
+                                          value: d.targetType),
+                                      KeyValueRow(
+                                          label: 'Resource ID',
+                                          value: d.targetId,
+                                          mono: true),
+                                      KeyValueRow(
+                                          label: 'Result',
+                                          value: d.result ?? 'Unknown'),
+                                      KeyValueRow(
+                                          label: 'Audit ID',
+                                          value: d.auditId,
+                                          mono: true),
+                                    ]));
+                          })),
+                      empty: 'No matching audit entries'),
+                  if (offset > 0 || rows.length == 50)
+                    Wrap(children: [
+                      TextButton(
+                          onPressed: offset == 0
+                              ? null
+                              : () => setState(() => offset -= 50),
+                          child: const Text('Previous')),
+                      TextButton(
+                          onPressed: rows.length < 50
+                              ? null
+                              : () => setState(() => offset += 50),
+                          child: const Text('Next'))
+                    ]),
+                ]);
+          }),
+    ]);
   }
 }
