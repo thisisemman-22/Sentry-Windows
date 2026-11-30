@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../features/announcements/presentation/announcements_screen.dart';
 import '../features/audit/presentation/audit_screen.dart';
 import '../features/guard_ops/presentation/guard_guest_check_screen.dart';
 import '../features/guard_ops/presentation/guard_manual_entry_screen.dart';
@@ -45,7 +44,8 @@ class DesktopRouter {
       case DesktopNavTab.reports:
         return const ReportsScreen();
       case DesktopNavTab.announcements:
-        return const AnnouncementsScreen();
+        // Contract 1.1.0 has 0 /announcements routes; redirect safely.
+        return isAdmin ? const OverviewScreen() : const GuardReviewsScreen();
       case DesktopNavTab.audit:
         return const AuditScreen();
       case DesktopNavTab.settings:

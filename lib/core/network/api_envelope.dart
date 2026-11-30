@@ -58,6 +58,14 @@ class ErrorCatalog {
   static const String reissueLimited = 'REISSUE_LIMITED';
   static const String reclaimLimited = 'RECLAIM_LIMITED';
 
+  // Contract 1.1.0 error codes
+  static const String firstLoginTicketInvalid = 'FIRST_LOGIN_TICKET_INVALID';
+  static const String conflict = 'CONFLICT';
+  static const String requestInvalid = 'REQUEST_INVALID';
+  static const String guestParkingNotAvailable = 'GUEST_PARKING_NOT_AVAILABLE';
+  static const String statusFilter = 'STATUS_FILTER';
+  static const String outsideVisitWindow = 'OUTSIDE_VISIT_WINDOW';
+
   /// Default error code mapping for HTTP status codes when the response body
   /// does not include an explicit `error.code`.
   static String defaultCodeForHttpStatus(int status) {
@@ -190,6 +198,28 @@ class ApiError {
   }
 
   String? fieldError(String fieldName) => fieldErrors[fieldName];
+
+  /// Returns `details[0].code` when structured error details are present.
+  /// Contract 1.1.0 requires inspecting `error.details[0].code` on 409/422.
+  String? get primaryDetailCode {
+    if (errorDetails.isNotEmpty && errorDetails.first.code.isNotEmpty) {
+      return errorDetails.first.code;
+    }
+    final detailCode = details?['code']?.toString();
+    if (detailCode != null && detailCode.isNotEmpty) {
+      return detailCode;
+    }
+    return null;
+  }
+
+  /// Resolves the canonical machine-readable error code for branching:
+  /// prefers `error.details[0].code` on HTTP 409 / 422 when present, else `error.code`.
+  String get effectiveCode {
+    if ((httpStatus == 409 || httpStatus == 422) && primaryDetailCode != null) {
+      return primaryDetailCode!;
+    }
+    return code;
+  }
 
   factory ApiError.fromJson(
     Map<String, dynamic> json, {

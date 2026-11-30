@@ -877,11 +877,12 @@ class DesktopOpsController extends StateNotifier<DesktopOpsState> {
     );
   }
 
-  /// Step 2 of Guard Guest Check: confirms physical ID match and allows guest car
-  /// to open by plate.
+  /// Step 2 of Guard Guest Check: confirms physical ID match (`id_checked: true`)
+  /// and allows guest car to open by plate (`POST /api/v1/guard/guest-code/car-check`).
   Future<ApiEnvelope<GuestGateVerificationResultDto>> confirmGuestGatePass({
     required GuestPassLookupDto lookup,
     String laneId = 'lane-car-in',
+    bool idChecked = true,
     required ProfileDto actor,
   }) async {
     if (!actor.role.isGuard) {
@@ -891,11 +892,19 @@ class DesktopOpsController extends StateNotifier<DesktopOpsState> {
         httpStatus: 403,
       );
     }
+    if (!idChecked) {
+      return ApiEnvelope.failure(
+        code: ErrorCatalog.validationError,
+        message: 'Confirm physical ID check before allowing entry.',
+        httpStatus: 422,
+      );
+    }
 
     if (dataSourceMode == DataSourceMode.real) {
       final res = await repository.confirmGuestGatePass(
         passCode: lookup.passCode,
         laneId: laneId,
+        idChecked: idChecked,
       );
       if (res.ok && res.data != null) {
         state = state.copyWith(
@@ -947,6 +956,60 @@ class DesktopOpsController extends StateNotifier<DesktopOpsState> {
 
   void clearGuestLookup() {
     state = state.copyWith(clearActiveGuestLookup: true);
+  }
+
+  /// Reports a guest code / vehicle / ID mismatch (`POST /api/v1/guard/guest-code/mismatch`).
+  Future<ApiEnvelope<GuestGateVerificationResultDto>> reportGuestCodeMismatch({
+    required GuestPassLookupDto lookup,
+    required String reason,
+    required ProfileDto actor,
+  }) async {
+    if (!actor.role.isGuard) {
+      return ApiEnvelope.failure(
+        code: ErrorCatalog.accessDenied,
+        message: 'Only Security Guard accounts can report guest code mismatches.',
+        httpStatus: 403,
+      );
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      return ApiEnvelope.failure(
+        code: ErrorCatalog.validationError,
+        message: 'A mismatch reason is required.',
+        httpStatus: 422,
+      );
+    }
+    if (dataSourceMode == DataSourceMode.real) {
+      final res = await repository.reportGuestCodeMismatch(
+        passCode: lookup.passCode,
+        reason: cleanReason,
+      );
+      if (res.ok) {
+        state = state.copyWith(clearActiveGuestLookup: true);
+      }
+      return res;
+    }
+    final result = GuestGateVerificationResultDto(
+      passCode: lookup.passCode,
+      verified: false,
+      guestFullName: lookup.guestFullName,
+      plateNumber: lookup.plateNumber,
+      hostName: lookup.hostName,
+      windowLabel: lookup.windowLabel,
+      message: 'Mismatch logged for ${lookup.passCode}: $cleanReason',
+    );
+    state = state.copyWith(
+      lastGuestVerification: result,
+      clearActiveGuestLookup: true,
+    );
+    _recordAudit(
+      actor: actor,
+      action: 'guest_code_mismatch_reported',
+      resourceType: 'guest_pass',
+      resourceId: lookup.passCode,
+      summary: 'Guard ${actor.userCode} flagged mismatch on ${lookup.passCode}: $cleanReason',
+    );
+    return ApiEnvelope.success(result);
   }
 
   /// Guard Manual Entry recording for Guest Motorcycles & Guests on Foot.

@@ -98,6 +98,7 @@ class ApiClient {
           final isAuthEndpoint = path.contains('/api/v1/auth/login') ||
               path.contains('/api/v1/auth/refresh') ||
               path.contains('/api/v1/auth/logout') ||
+              path.contains('/api/v1/auth/first-login') ||
               path.contains('/api/v1/auth/password-reset/') ||
               path.contains('/api/v1/auth/activation/');
 

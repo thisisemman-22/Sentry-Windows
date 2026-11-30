@@ -31,6 +31,7 @@ class _GuardGuestCheckScreenState
     extends ConsumerState<GuardGuestCheckScreen> {
   final TextEditingController _codeCtrl = TextEditingController();
   bool _isBusy = false;
+  bool _idChecked = true;
   String? _errorCode;
   String? _errorMessage;
   String? _confirmedBanner;
@@ -101,7 +102,11 @@ class _GuardGuestCheckScreenState
         SentryFixtures.guardOperator;
     final res = await ref
         .read(desktopOpsControllerProvider.notifier)
-        .confirmGuestGatePass(lookup: lookup, actor: actor);
+        .confirmGuestGatePass(
+          lookup: lookup,
+          idChecked: _idChecked,
+          actor: actor,
+        );
     if (!mounted) return;
     setState(() {
       _isBusy = false;
@@ -111,6 +116,74 @@ class _GuardGuestCheckScreenState
       } else {
         _errorCode = res.error?.code;
         _errorMessage = res.error?.message ?? 'Confirmation failed.';
+      }
+    });
+  }
+
+  Future<void> _reportMismatch(
+    BuildContext context,
+    GuestPassLookupDto lookup,
+  ) async {
+    final reasonCtrl = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text('Report mismatch — ${lookup.passCode}'),
+          content: SizedBox(
+            width: 420,
+            child: TextField(
+              key: const Key('guest_mismatch_reason_field'),
+              controller: reasonCtrl,
+              minLines: 2,
+              maxLines: 3,
+              onChanged: (_) => setModalState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Mismatch reason *',
+                hintText: 'e.g. Vehicle plate does not match approved visit',
+              ),
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('guest_mismatch_submit_button'),
+              onPressed: reasonCtrl.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(ctx).pop(reasonCtrl.text.trim()),
+              child: const Text('Submit Mismatch'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (reason == null || reason.isEmpty || !mounted) return;
+    setState(() {
+      _isBusy = true;
+      _errorCode = null;
+      _errorMessage = null;
+    });
+    final actor = ref.read(authControllerProvider).profile ??
+        SentryFixtures.guardOperator;
+    final res = await ref
+        .read(desktopOpsControllerProvider.notifier)
+        .reportGuestCodeMismatch(
+          lookup: lookup,
+          reason: reason,
+          actor: actor,
+        );
+    if (!mounted) return;
+    setState(() {
+      _isBusy = false;
+      if (res.ok && res.data != null) {
+        _codeCtrl.clear();
+        _confirmedBanner = res.data!.message;
+      } else {
+        _errorCode = res.error?.code;
+        _errorMessage = res.error?.message ?? 'Mismatch submission failed.';
       }
     });
   }
@@ -396,7 +469,21 @@ class _GuardGuestCheckScreenState
                       ],
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 14),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: CheckboxListTile(
+                      key: const Key('guest_check_id_checked_checkbox'),
+                      value: _idChecked,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text('Physical ID verified against guest name'),
+                      onChanged: _isBusy
+                          ? null
+                          : (v) => setState(() => _idChecked = v == true),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 12,
                     runSpacing: 10,
@@ -411,14 +498,26 @@ class _GuardGuestCheckScreenState
                                 .clearGuestLookup(),
                         child: const Text('Clear'),
                       ),
+                      OutlinedButton.icon(
+                        key: const Key('guest_check_mismatch_button'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: SentryColors.crimson,
+                        ),
+                        onPressed: _isBusy
+                            ? null
+                            : () => _reportMismatch(context, lookup),
+                        icon: const Icon(Icons.report_problem_outlined, size: 18),
+                        label: const Text('Report Mismatch'),
+                      ),
                       FilledButton.icon(
                         key: const Key('guest_check_confirm_button'),
                         style: FilledButton.styleFrom(
                           backgroundColor: SentryColors.crimson,
                           foregroundColor: Colors.white,
                         ),
-                        onPressed:
-                            _isBusy ? null : () => _confirmPass(lookup),
+                        onPressed: _isBusy || !_idChecked
+                            ? null
+                            : () => _confirmPass(lookup),
                         icon: const Icon(Icons.verified_user_rounded, size: 18),
                         label: const Text('Confirm & Allow Plate'),
                       ),

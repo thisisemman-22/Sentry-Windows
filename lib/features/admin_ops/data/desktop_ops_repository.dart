@@ -47,10 +47,16 @@ abstract class DesktopOpsRepository {
   Future<ApiEnvelope<GuestGateVerificationResultDto>> confirmGuestGatePass({
     required String passCode,
     required String laneId,
+    bool idChecked = true,
   });
   Future<ApiEnvelope<GuestGateVerificationResultDto>> verifyGuestGatePass({
     required String passCode,
     required String laneId,
+    bool idChecked = true,
+  });
+  Future<ApiEnvelope<GuestGateVerificationResultDto>> reportGuestCodeMismatch({
+    required String passCode,
+    required String reason,
   });
   Future<ApiEnvelope<ManualGuestEntryDto>> recordManualGuestEntry(
     ManualGuestEntryDto entry,
@@ -63,31 +69,75 @@ abstract class DesktopOpsRepository {
   Future<ApiEnvelope<BackendSystemSettingsDto>> fetchBackendSettings();
 }
 
-/// Production (`DATA_SOURCE=real`) HTTP repository wired via [ApiClient].
-/// Pending backend routes carry explicit `// TODO(API)` endpoint notes and fail
-/// closed cleanly without returning mock data.
+/// Production (`DATA_SOURCE=real`) HTTP repository wired to exact Contract 1.1.0 routes via [ApiClient].
+/// Fails closed cleanly without returning mock data.
 class RealDesktopOpsRepository implements DesktopOpsRepository {
   final ApiClient apiClient;
 
   const RealDesktopOpsRepository({required this.apiClient});
 
   @override
-  Future<ApiEnvelope<SystemHealthDto>> fetchSystemHealth() {
-    // TODO(API): confirm GET /api/v1/admin/system-health endpoint path
-    return apiClient.get<SystemHealthDto>(
-      '/api/v1/admin/system-health',
-      parser: (json) => SystemHealthDto.fromJson(json as Map<String, dynamic>),
+  Future<ApiEnvelope<SystemHealthDto>> fetchSystemHealth() async {
+    final healthRes = await apiClient.get<Map<String, dynamic>>(
+      '/api/v1/admin/system/health',
+      parser: (json) => Map<String, dynamic>.from(json as Map),
+    );
+    if (!healthRes.ok || healthRes.data == null) {
+      return ApiEnvelope<SystemHealthDto>(
+        ok: false,
+        error: healthRes.error,
+        meta: healthRes.meta,
+      );
+    }
+    final dlqRes = await apiClient.get<List<DeadLetterItemDto>>(
+      '/api/v1/admin/system/dead-letters',
+      parser: (json) {
+        final raw = json is Map ? json['dead_letters'] : json;
+        if (raw is! List) return const <DeadLetterItemDto>[];
+        return raw
+            .whereType<Map<String, dynamic>>()
+            .map(DeadLetterItemDto.fromJson)
+            .toList();
+      },
+    );
+    final merged = Map<String, dynamic>.from(healthRes.data!);
+    if (dlqRes.ok && dlqRes.data != null) {
+      return ApiEnvelope<SystemHealthDto>(
+        ok: true,
+        data: SystemHealthDto.fromJson(merged).copyWith(
+          deadLetters: dlqRes.data,
+        ),
+        meta: healthRes.meta,
+      );
+    }
+    return ApiEnvelope<SystemHealthDto>(
+      ok: true,
+      data: SystemHealthDto.fromJson(merged),
+      meta: healthRes.meta,
     );
   }
 
   @override
-  Future<ApiEnvelope<DeadLetterItemDto>> retryDeadLetter(String deadLetterId) {
-    // TODO(API): confirm POST /api/v1/admin/dead-letters/{id}/retry endpoint
+  Future<ApiEnvelope<DeadLetterItemDto>> retryDeadLetter(
+    String deadLetterId, {
+    String reason = 'Administrator manual retry from console',
+  }) {
     return apiClient.post<DeadLetterItemDto>(
-      '/api/v1/admin/dead-letters/$deadLetterId/retry',
-      body: const {},
-      parser: (json) =>
-          DeadLetterItemDto.fromJson(json as Map<String, dynamic>),
+      '/api/v1/admin/system/dead-letters/$deadLetterId/retry',
+      body: {'reason': reason.trim()},
+      parser: (json) {
+        final m = json as Map<String, dynamic>;
+        return DeadLetterItemDto(
+          id: m['handoff_id']?.toString() ?? deadLetterId,
+          channel: 'handoff',
+          recipient: m['handoff_id']?.toString() ?? deadLetterId,
+          eventType: 'access_handoff',
+          errorMessage: '',
+          attempts: (m['delivery_count'] as num?)?.toInt() ?? 1,
+          failedAtUtc: DateTime.now().toUtc(),
+          status: m['state']?.toString() ?? 'queued',
+        );
+      },
     );
   }
 
@@ -95,30 +145,34 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   Future<ApiEnvelope<bool>> resetUserPasswordToGeneral({
     required String targetUserId,
     required String actorUserId,
+    String reason = 'Administrator password reset to General Password',
   }) {
-    // TODO(API): confirm POST /api/v1/admin/users/{id}/reset-password endpoint
     return apiClient.post<bool>(
-      '/api/v1/admin/users/$targetUserId/reset-password',
-      body: {'actor_user_id': actorUserId},
+      '/api/v1/admin/users/$targetUserId/password-reset',
+      body: {'reason': reason.trim()},
       parser: (_) => true,
     );
   }
 
   @override
   Future<ApiEnvelope<GeneralPasswordConfigDto>> fetchGeneralPasswordConfig() {
-    // TODO(API): confirm GET /api/v1/admin/settings/general-password metadata route
     return apiClient.get<GeneralPasswordConfigDto>(
-      '/api/v1/admin/settings/general-password',
+      '/api/v1/admin/general-password',
       parser: (json) {
         final m = json as Map<String, dynamic>;
         return GeneralPasswordConfigDto(
-          maskedValue: m['masked_value']?.toString() ?? '••••••••••••',
-          defaultExpiryHours:
-              (m['default_expiry_hours'] as num?)?.toInt() ?? 24,
+          maskedValue: (m['masked'] ?? m['masked_value'])?.toString() ??
+              '••••••••••••',
+          defaultExpiryHours: (m['expires_after_hours'] as num?)?.toInt() ??
+              (m['default_expiry_hours'] as num?)?.toInt() ??
+              24,
           updatedAtUtc: DateTime.tryParse(m['updated_at']?.toString() ?? '')
                   ?.toUtc() ??
               DateTime.now().toUtc(),
-          updatedByUserCode: m['updated_by_user_code']?.toString() ?? 'ADMIN',
+          updatedByUserCode:
+              (m['updated_by_user_id'] ?? m['updated_by_user_code'])
+                      ?.toString() ??
+                  'ADMIN',
         );
       },
     );
@@ -126,12 +180,13 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
 
   @override
   Future<ApiEnvelope<String>> revealGeneralPassword() {
-    // TODO(API): confirm POST /api/v1/admin/settings/general-password/reveal
     return apiClient.post<String>(
-      '/api/v1/admin/settings/general-password/reveal',
-      body: const {},
-      parser: (json) =>
-          (json as Map<String, dynamic>)['general_password']?.toString() ?? '',
+      '/api/v1/admin/general-password/reveal',
+      body: const <String, dynamic>{},
+      parser: (json) {
+        final m = json as Map<String, dynamic>;
+        return (m['password'] ?? m['general_password'])?.toString() ?? '';
+      },
     );
   }
 
@@ -139,18 +194,24 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   Future<ApiEnvelope<GeneralPasswordConfigDto>> changeGeneralPassword(
     String newPassword,
   ) {
-    // TODO(API): confirm PUT /api/v1/admin/settings/general-password
     return apiClient.post<GeneralPasswordConfigDto>(
-      '/api/v1/admin/settings/general-password',
-      body: {'new_password': newPassword},
+      '/api/v1/admin/general-password',
+      body: {'password': newPassword},
       parser: (json) {
         final m = json as Map<String, dynamic>;
         return GeneralPasswordConfigDto(
-          maskedValue: m['masked_value']?.toString() ?? '••••••••••••',
-          defaultExpiryHours:
-              (m['default_expiry_hours'] as num?)?.toInt() ?? 24,
-          updatedAtUtc: DateTime.now().toUtc(),
-          updatedByUserCode: m['updated_by_user_code']?.toString() ?? 'ADMIN',
+          maskedValue: (m['masked'] ?? m['masked_value'])?.toString() ??
+              '••••••••••••',
+          defaultExpiryHours: (m['expires_after_hours'] as num?)?.toInt() ??
+              (m['default_expiry_hours'] as num?)?.toInt() ??
+              24,
+          updatedAtUtc: DateTime.tryParse(m['updated_at']?.toString() ?? '')
+                  ?.toUtc() ??
+              DateTime.now().toUtc(),
+          updatedByUserCode:
+              (m['updated_by_user_id'] ?? m['updated_by_user_code'])
+                      ?.toString() ??
+                  'ADMIN',
         );
       },
     );
@@ -162,31 +223,59 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
     required bool approve,
     String? rejectionReason,
   }) {
-    // TODO(API): confirm POST /api/v1/admin/vehicle-requests/{id}/decision
+    if (approve) {
+      return apiClient.post<bool>(
+        '/api/v1/admin/vehicles/$requestId/approve',
+        body: {
+          if (rejectionReason != null && rejectionReason.trim().isNotEmpty)
+            'reason': rejectionReason.trim(),
+        },
+        parser: (_) => true,
+      );
+    }
     return apiClient.post<bool>(
-      '/api/v1/admin/vehicle-requests/$requestId/decision',
-      body: {
-        'decision': approve ? 'approved' : 'rejected',
-        if (rejectionReason != null && rejectionReason.trim().isNotEmpty)
-          'rejection_reason': rejectionReason.trim(),
-      },
+      '/api/v1/admin/vehicles/$requestId/reject',
+      body: {'reason': (rejectionReason ?? '').trim()},
       parser: (_) => true,
     );
   }
 
   @override
   Future<ApiEnvelope<List<ParkingRuleDto>>> fetchParkingRules() {
-    // TODO(API): confirm GET /api/v1/parking-rules endpoint
     return apiClient.get<List<ParkingRuleDto>>(
-      '/api/v1/parking-rules',
+      '/api/v1/admin/parking/rules',
       parser: (json) {
-        final list = (json is Map<String, dynamic> ? json['items'] : json)
-                as List<dynamic>? ??
-            const [];
-        return list
-            .whereType<Map<String, dynamic>>()
-            .map(ParkingRuleDto.fromJson)
-            .toList();
+        if (json is List) {
+          return json
+              .whereType<Map<String, dynamic>>()
+              .map(ParkingRuleDto.fromJson)
+              .toList();
+        }
+        final m = json as Map<String, dynamic>;
+        final list = (m['items'] ?? m['rules_list']) as List<dynamic>?;
+        if (list != null) {
+          return list
+              .whereType<Map<String, dynamic>>()
+              .map(ParkingRuleDto.fromJson)
+              .toList();
+        }
+        final rulesMap = m['rules'];
+        if (rulesMap is Map) {
+          final now = DateTime.now().toUtc();
+          return rulesMap.entries
+              .map(
+                (e) => ParkingRuleDto(
+                  ruleKey: e.key.toString(),
+                  title: e.key.toString(),
+                  description: 'Contract 1.1.0 parking rule',
+                  valueText: e.value.toString(),
+                  updatedAtUtc: now,
+                  updatedByUserCode: 'ADMIN',
+                ),
+              )
+              .toList();
+        }
+        return const <ParkingRuleDto>[];
       },
     );
   }
@@ -195,23 +284,38 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   Future<ApiEnvelope<ParkingRuleDto>> updateParkingRule({
     required String ruleKey,
     required String valueText,
+    int version = 1,
   }) {
-    // TODO(API): confirm PATCH /api/v1/admin/parking-rules/{rule_key}
-    return apiClient.patch<ParkingRuleDto>(
-      '/api/v1/admin/parking-rules/$ruleKey',
-      body: {'value_text': valueText},
-      parser: (json) => ParkingRuleDto.fromJson(json as Map<String, dynamic>),
+    return apiClient.post<ParkingRuleDto>(
+      '/api/v1/admin/parking/rules',
+      body: {
+        'version': version,
+        'rules': {ruleKey: valueText},
+      },
+      parser: (json) {
+        if (json is Map<String, dynamic> && json.containsKey('rule_key')) {
+          return ParkingRuleDto.fromJson(json);
+        }
+        return ParkingRuleDto(
+          ruleKey: ruleKey,
+          title: ruleKey,
+          description: 'Updated parking rule',
+          valueText: valueText,
+          updatedAtUtc: DateTime.now().toUtc(),
+          updatedByUserCode: 'ADMIN',
+        );
+      },
     );
   }
 
   @override
   Future<ApiEnvelope<List<GuestVisitRequestDto>>> fetchGuestVisitRequests() {
-    // TODO(API): confirm GET /api/v1/admin/guests/visit-requests endpoint
     return apiClient.get<List<GuestVisitRequestDto>>(
-      '/api/v1/admin/guests/visit-requests',
+      '/api/v1/admin/guest-visits',
       parser: (json) {
-        final list = (json is Map<String, dynamic> ? json['items'] : json)
-                as List<dynamic>? ??
+        final list = (json is Map<String, dynamic>
+                ? (json['visits'] ?? json['guest_visits'] ?? json['items'])
+                : json) as List<dynamic>? ??
             const [];
         return list
             .whereType<Map<String, dynamic>>()
@@ -227,14 +331,17 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
     required bool approve,
     String? rejectionReason,
   }) {
-    // TODO(API): confirm POST /api/v1/admin/guests/visit-requests/{id}/decision
+    if (approve) {
+      return apiClient.post<GuestVisitRequestDto>(
+        '/api/v1/admin/guest-visits/$visitRequestId/approve',
+        body: const <String, dynamic>{},
+        parser: (json) =>
+            GuestVisitRequestDto.fromJson(json as Map<String, dynamic>),
+      );
+    }
     return apiClient.post<GuestVisitRequestDto>(
-      '/api/v1/admin/guests/visit-requests/$visitRequestId/decision',
-      body: {
-        'decision': approve ? 'approved' : 'rejected',
-        if (rejectionReason != null && rejectionReason.trim().isNotEmpty)
-          'rejection_reason': rejectionReason.trim(),
-      },
+      '/api/v1/admin/guest-visits/$visitRequestId/reject',
+      body: {'reason': (rejectionReason ?? '').trim()},
       parser: (json) =>
           GuestVisitRequestDto.fromJson(json as Map<String, dynamic>),
     );
@@ -244,12 +351,23 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   Future<ApiEnvelope<GuestPassLookupDto>> lookupGuestGatePass({
     required String passCode,
   }) {
-    // TODO(API): confirm POST /api/v1/gate/guest-passes/lookup
     return apiClient.post<GuestPassLookupDto>(
-      '/api/v1/gate/guest-passes/lookup',
-      body: {'pass_code': passCode},
-      parser: (json) =>
-          GuestPassLookupDto.fromJson(json as Map<String, dynamic>),
+      '/api/v1/guard/guest-code/lookup',
+      body: {'code': passCode},
+      autoIdempotencyKey: false,
+      parser: (json) {
+        final m = json as Map<String, dynamic>;
+        return GuestPassLookupDto.fromJson({
+          ...m,
+          'pass_code': passCode,
+          'visit_request_id': m['visit_id'] ?? m['visit_request_id'] ?? '',
+          'guest_full_name': m['guest_name'] ?? m['guest_full_name'] ?? '',
+          'window_start': m['valid_from'] ?? m['window_start'],
+          'window_end': m['valid_until'] ?? m['window_end'],
+          'host_name': m['host'] ?? m['host_name'] ?? '',
+          'plate_number': m['plate'] ?? m['plate_number'] ?? '',
+        });
+      },
     );
   }
 
@@ -257,16 +375,26 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   Future<ApiEnvelope<GuestGateVerificationResultDto>> confirmGuestGatePass({
     required String passCode,
     required String laneId,
+    bool idChecked = true,
   }) {
-    // TODO(API): confirm POST /api/v1/gate/guest-passes/confirm
     return apiClient.post<GuestGateVerificationResultDto>(
-      '/api/v1/gate/guest-passes/confirm',
+      '/api/v1/guard/guest-code/car-check',
       body: {
-        'pass_code': passCode,
-        'lane_id': laneId,
+        'code': passCode,
+        'id_checked': idChecked,
       },
-      parser: (json) =>
-          GuestGateVerificationResultDto.fromJson(json as Map<String, dynamic>),
+      parser: (json) {
+        final m = json as Map<String, dynamic>;
+        return GuestGateVerificationResultDto(
+          passCode: passCode,
+          verified: true,
+          guestFullName: (m['guest_name'] ?? m['guest_full_name'])?.toString(),
+          plateNumber: (m['plate'] ?? m['plate_number'])?.toString(),
+          hostName: (m['host'] ?? m['host_name'])?.toString(),
+          message: m['message']?.toString() ??
+              'Confirmed $passCode (${m['guest_name'] ?? 'Guest'}) at $laneId.',
+        );
+      },
     );
   }
 
@@ -274,16 +402,37 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   Future<ApiEnvelope<GuestGateVerificationResultDto>> verifyGuestGatePass({
     required String passCode,
     required String laneId,
+    bool idChecked = true,
+  }) =>
+      confirmGuestGatePass(
+        passCode: passCode,
+        laneId: laneId,
+        idChecked: idChecked,
+      );
+
+  @override
+  Future<ApiEnvelope<GuestGateVerificationResultDto>> reportGuestCodeMismatch({
+    required String passCode,
+    required String reason,
   }) {
-    // TODO(API): confirm POST /api/v1/gate/guest-passes/verify
     return apiClient.post<GuestGateVerificationResultDto>(
-      '/api/v1/gate/guest-passes/verify',
+      '/api/v1/guard/guest-code/mismatch',
       body: {
-        'pass_code': passCode,
-        'lane_id': laneId,
+        'code': passCode,
+        'reason': reason.trim(),
       },
-      parser: (json) =>
-          GuestGateVerificationResultDto.fromJson(json as Map<String, dynamic>),
+      parser: (json) {
+        final m = json as Map<String, dynamic>;
+        return GuestGateVerificationResultDto(
+          passCode: passCode,
+          verified: false,
+          guestFullName: (m['guest_name'] ?? m['guest_full_name'])?.toString(),
+          plateNumber: (m['plate'] ?? m['plate_number'])?.toString(),
+          hostName: (m['host'] ?? m['host_name'])?.toString(),
+          message: m['message']?.toString() ??
+              'Mismatch reported for $passCode: ${reason.trim()}',
+        );
+      },
     );
   }
 
@@ -291,62 +440,64 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   Future<ApiEnvelope<ManualGuestEntryDto>> recordManualGuestEntry(
     ManualGuestEntryDto entry,
   ) {
-    // TODO(API): confirm POST /api/v1/gate/manual-entries
     return apiClient.post<ManualGuestEntryDto>(
-      '/api/v1/gate/manual-entries',
-      body: entry.toJson(),
-      parser: (json) =>
-          ManualGuestEntryDto.fromJson(json as Map<String, dynamic>),
-    );
-  }
-
-  @override
-  Future<ApiEnvelope<List<AnnouncementDto>>> fetchAnnouncements() {
-    // TODO(API): confirm GET /api/v1/admin/announcements
-    return apiClient.get<List<AnnouncementDto>>(
-      '/api/v1/admin/announcements',
-      parser: (json) {
-        final list = (json is Map<String, dynamic> ? json['items'] : json)
-                as List<dynamic>? ??
-            const [];
-        return list
-            .whereType<Map<String, dynamic>>()
-            .map(AnnouncementDto.fromJson)
-            .toList();
-      },
-    );
-  }
-
-  @override
-  Future<ApiEnvelope<AnnouncementDto>> saveAnnouncement(AnnouncementDto item) {
-    // TODO(API): confirm POST /api/v1/admin/announcements
-    return apiClient.post<AnnouncementDto>(
-      '/api/v1/admin/announcements',
+      '/api/v1/guard/guest-code/manual-entry',
       body: {
-        'announcement_id': item.announcementId,
-        'title': item.title,
-        'body': item.body,
-        'audience_roles': item.audienceRoles,
-        'pinned': item.pinned,
+        'code': entry.passCode ?? '',
+        'id_checked': true,
+        if (entry.plateOrDescription != null &&
+            entry.plateOrDescription!.trim().isNotEmpty)
+          'plate': entry.plateOrDescription!.trim(),
       },
-      parser: (json) => AnnouncementDto.fromJson(json as Map<String, dynamic>),
+      parser: (json) {
+        final m = json as Map<String, dynamic>;
+        return ManualGuestEntryDto(
+          entryId: (m['visit_id'] ?? m['entry_id'] ?? entry.entryId).toString(),
+          entryCategory: entry.entryCategory,
+          guestFullName:
+              (m['guest_name'] ?? entry.guestFullName).toString(),
+          passCode: entry.passCode,
+          plateOrDescription:
+              (m['plate'] ?? entry.plateOrDescription)?.toString(),
+          purposeAndIdCheck: entry.purposeAndIdCheck,
+          notes: entry.notes,
+          recordedByUserCode: entry.recordedByUserCode,
+          recordedAtUtc: DateTime.now().toUtc(),
+        );
+      },
+    );
+  }
+
+  /// Contract 1.1.0 contains 0 `/announcements` routes; returns empty list cleanly without HTTP error.
+  @override
+  Future<ApiEnvelope<List<AnnouncementDto>>> fetchAnnouncements() async {
+    return ApiEnvelope.success(const <AnnouncementDto>[]);
+  }
+
+  @override
+  Future<ApiEnvelope<AnnouncementDto>> saveAnnouncement(
+    AnnouncementDto item,
+  ) async {
+    return ApiEnvelope.failure(
+      code: ErrorCatalog.resourceNotFound,
+      message: 'Announcements are not part of Contract 1.1.0.',
+      httpStatus: 404,
     );
   }
 
   @override
-  Future<ApiEnvelope<bool>> deleteAnnouncement(String announcementId) {
-    // TODO(API): confirm DELETE /api/v1/admin/announcements/{id}
-    return apiClient.delete<bool>(
-      '/api/v1/admin/announcements/$announcementId',
-      parser: (_) => true,
+  Future<ApiEnvelope<bool>> deleteAnnouncement(String announcementId) async {
+    return ApiEnvelope.failure(
+      code: ErrorCatalog.resourceNotFound,
+      message: 'Announcements are not part of Contract 1.1.0.',
+      httpStatus: 404,
     );
   }
 
   @override
   Future<ApiEnvelope<BackendSystemSettingsDto>> fetchBackendSettings() {
-    // TODO(API): confirm GET /api/v1/admin/settings/system
     return apiClient.get<BackendSystemSettingsDto>(
-      '/api/v1/admin/settings/system',
+      '/api/v1/admin/settings',
       parser: (json) =>
           BackendSystemSettingsDto.fromJson(json as Map<String, dynamic>),
     );

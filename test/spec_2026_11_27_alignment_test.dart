@@ -379,15 +379,18 @@ void main() {
         expect(find.byKey(const Key('guest_pass_verify_result')), findsOneWidget);
         expect(find.textContaining('BSUAL-4829'), findsWidgets);
 
-        // 3. Reports: all 6 presets visible for Admin, masked preview, CSV export adds Export History
+        // 3. Reports: all 9 Contract 1.1.0 reports visible for Admin, masked preview, CSV export adds Export History
         await tapKey(tester, 'nav_tab_reports');
         for (final wire in const [
-          'occupancy',
-          'entries_exits',
-          'vehicles',
-          'users',
+          'access',
+          'cases',
+          'devices',
+          'guards',
           'guests',
-          'review_cases',
+          'parking',
+          'rfid',
+          'users',
+          'vehicles',
         ]) {
           expect(find.byKey(Key('report_preset_$wire')), findsOneWidget);
         }
@@ -398,20 +401,8 @@ void main() {
         expect(utf8.decode(exportedBytes!), contains('***'));
         expect(find.textContaining('Users (CSV)'), findsWidgets);
 
-        // 4. Announcements CRUD
-        await tapKey(tester, 'nav_tab_announcements');
-        await tapKey(tester, 'announcement_new_btn');
-        await tester.enterText(
-          find.byKey(const Key('announcement_title_field')),
-          'CEAFA 2 Overnight Striping',
-        );
-        await tester.enterText(
-          find.byKey(const Key('announcement_body_field')),
-          'Lot B4 closed 22:00-05:00 PHT.',
-        );
-        await settle(tester);
-        await tapKey(tester, 'announcement_save_btn');
-        expect(find.text('CEAFA 2 Overnight Striping'), findsOneWidget);
+        // 4. Announcements tab is hidden per Contract 1.1.0 (0 /announcements routes)
+        expect(find.byKey(const Key('nav_tab_announcements')), findsNothing);
 
         // Verify DTO copy omits any pass code property cleanly
         final reqDto = GuestVisitRequestDto.fromJson({

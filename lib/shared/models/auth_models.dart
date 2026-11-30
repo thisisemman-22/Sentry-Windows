@@ -7,7 +7,8 @@ enum UserRole {
   guard,
   administrator,
   faculty,
-  staff;
+  staff,
+  guest;
 
   /// Strict OpenAPI role parser: throws [ContractViolation] on unknown values.
   static UserRole parseStrict(String value) {
@@ -22,6 +23,8 @@ enum UserRole {
         return UserRole.faculty;
       case 'staff':
         return UserRole.staff;
+      case 'guest':
+        return UserRole.guest;
       default:
         throw ContractViolation('Unknown UserRole "$value".');
     }
@@ -38,6 +41,8 @@ enum UserRole {
         return UserRole.faculty;
       case 'staff':
         return UserRole.staff;
+      case 'guest':
+        return UserRole.guest;
       case 'guard':
       default:
         return UserRole.guard;
@@ -54,6 +59,8 @@ enum UserRole {
         return 'faculty';
       case UserRole.staff:
         return 'staff';
+      case UserRole.guest:
+        return 'guest';
       case UserRole.guard:
         return 'guard';
     }
@@ -69,6 +76,8 @@ enum UserRole {
         return 'FACULTY';
       case UserRole.staff:
         return 'STAFF';
+      case UserRole.guest:
+        return 'GUEST';
       case UserRole.guard:
         return 'SECURITY GUARD';
     }
@@ -81,7 +90,8 @@ enum UserRole {
   bool get isMobileOnly =>
       this == UserRole.student ||
       this == UserRole.faculty ||
-      this == UserRole.staff;
+      this == UserRole.staff ||
+      this == UserRole.guest;
 }
 
 /// Phase 4 Request DTO: `POST /api/v1/auth/login` (`additionalProperties: false`).
@@ -782,4 +792,173 @@ class SessionDto {
   @override
   String toString() =>
       'SessionDto(userCode: ${profile.userCode}, role: ${profile.role.wireValue}, access_token: [REDACTED], refresh_token: [REDACTED], expiresAtUtc: $expiresAtUtc)';
+}
+
+/// Contract 1.1.0 Request DTO: `POST /api/v1/auth/first-login`.
+/// Never trims or logs `password`.
+class FirstLoginRequest {
+  final String universityId;
+  final String password;
+
+  const FirstLoginRequest({
+    required this.universityId,
+    required this.password,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'university_id': universityId,
+        'password': password,
+      };
+
+  @override
+  String toString() =>
+      'FirstLoginRequest(university_id: $universityId, password: [REDACTED])';
+}
+
+/// Contract 1.1.0 Response DTO: `POST /api/v1/auth/first-login`.
+/// Security rule: hold `setupTicket` in memory only and never log it.
+class FirstLoginTicketData {
+  final String setupTicket;
+  final int expiresIn;
+  final String next;
+
+  const FirstLoginTicketData({
+    required this.setupTicket,
+    required this.expiresIn,
+    required this.next,
+  });
+
+  factory FirstLoginTicketData.fromJson(Object? raw) {
+    final map = requireJsonMap(raw, 'FirstLoginTicketData');
+    return FirstLoginTicketData(
+      setupTicket: requireString(map, 'setup_ticket', 'FirstLoginTicketData'),
+      expiresIn: (map['expires_in'] as num?)?.toInt() ?? 0,
+      next: map['next']?.toString() ?? 'set_password',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'setup_ticket': setupTicket,
+        'expires_in': expiresIn,
+        'next': next,
+      };
+
+  @override
+  String toString() =>
+      'FirstLoginTicketData(setup_ticket: [REDACTED], expires_in: $expiresIn, next: $next)';
+}
+
+/// Contract 1.1.0 Request DTO: `POST /api/v1/auth/first-login/complete`.
+class FirstLoginCompleteRequest {
+  final String setupTicket;
+  final String newPassword;
+  final String repeatPassword;
+
+  const FirstLoginCompleteRequest({
+    required this.setupTicket,
+    required this.newPassword,
+    required this.repeatPassword,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'setup_ticket': setupTicket,
+        'new_password': newPassword,
+        'repeat_password': repeatPassword,
+      };
+
+  @override
+  String toString() =>
+      'FirstLoginCompleteRequest(setup_ticket: [REDACTED], new_password: [REDACTED], repeat_password: [REDACTED])';
+}
+
+/// Contract 1.1.0 Response DTO: `POST /api/v1/auth/first-login/complete`.
+class FirstLoginCompleteData {
+  final String universityId;
+  final bool passwordSet;
+
+  const FirstLoginCompleteData({
+    required this.universityId,
+    required this.passwordSet,
+  });
+
+  factory FirstLoginCompleteData.fromJson(Object? raw) {
+    final map = requireJsonMap(raw, 'FirstLoginCompleteData');
+    return FirstLoginCompleteData(
+      universityId:
+          requireString(map, 'university_id', 'FirstLoginCompleteData'),
+      passwordSet: map['password_set'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'university_id': universityId,
+        'password_set': passwordSet,
+      };
+}
+
+/// Contract 1.1.0 Response DTO: `GET /api/v1/me/face`.
+class MemberFaceStatusData {
+  final String status;
+  final bool inProgress;
+  final DateTime? sinceUtc;
+
+  const MemberFaceStatusData({
+    required this.status,
+    required this.inProgress,
+    this.sinceUtc,
+  });
+
+  factory MemberFaceStatusData.fromJson(Object? raw) {
+    final map = requireJsonMap(raw, 'MemberFaceStatusData');
+    return MemberFaceStatusData(
+      status: map['status']?.toString() ?? 'not_enrolled',
+      inProgress: map['in_progress'] == true,
+      sinceUtc: map['since'] != null
+          ? DateTime.tryParse(map['since'].toString())?.toUtc()
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'status': status,
+        'in_progress': inProgress,
+        'since': sinceUtc?.toIso8601String(),
+      };
+}
+
+/// Contract 1.1.0 Response DTO: `POST /api/v1/me/live-ticket`.
+/// One-use, 30s TTL WebSocket ticket passed ONLY via `Sec-WebSocket-Protocol`.
+class LiveTicketData {
+  final String ticket;
+  final int expiresIn;
+  final String protocol;
+  final String path;
+
+  const LiveTicketData({
+    required this.ticket,
+    required this.expiresIn,
+    required this.protocol,
+    required this.path,
+  });
+
+  factory LiveTicketData.fromJson(Object? raw) {
+    final map = requireJsonMap(raw, 'LiveTicketData');
+    return LiveTicketData(
+      ticket: requireString(map, 'ticket', 'LiveTicketData'),
+      expiresIn: (map['expires_in'] as num?)?.toInt() ?? 30,
+      protocol: map['protocol']?.toString() ?? 'sentry.live.v1',
+      path: map['path']?.toString() ?? '/api/v1/ws/updates',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'ticket': ticket,
+        'expires_in': expiresIn,
+        'protocol': protocol,
+        'path': path,
+      };
+
+  @override
+  String toString() =>
+      'LiveTicketData(ticket: [REDACTED], expires_in: $expiresIn, protocol: $protocol, path: $path)';
 }

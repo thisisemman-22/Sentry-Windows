@@ -42,15 +42,13 @@ class AppConfig {
         String.fromEnvironment('DATA_SOURCE', defaultValue: 'real');
     const rosterModeStr =
         String.fromEnvironment('ROSTER_MODE', defaultValue: 'class_demo');
-    // TODO(API): Replace API_URL_PLACEHOLDER with Patrick's live FastAPI LAN/Tunnel URL
     const apiBaseUrl = String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'https://API_URL_PLACEHOLDER.local:8000',
+      defaultValue: 'http://127.0.0.1:8765',
     );
-    // TODO(API): Replace API_URL_PLACEHOLDER with Patrick's live FastAPI LAN/Tunnel URL
     const wsBaseUrl = String.fromEnvironment(
       'WS_BASE_URL',
-      defaultValue: 'wss://API_URL_PLACEHOLDER.local:8000/api/v1/ws/updates',
+      defaultValue: 'ws://127.0.0.1:8765/api/v1/ws/updates',
     );
     const requestTimeoutMs =
         int.fromEnvironment('REQUEST_TIMEOUT_MS', defaultValue: 5000);

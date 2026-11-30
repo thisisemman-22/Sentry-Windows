@@ -12,12 +12,19 @@ import '../features/admin_ops/state/desktop_ops_controller.dart';
 import '../features/administration/data/admin_registration_api.dart';
 import '../features/administration/data/administration_repository.dart';
 import '../features/administration/state/register_form_controller.dart';
+import '../features/audit/data/admin_audit_settings_repository.dart';
 import '../features/authentication/data/auth_repository.dart';
 import '../features/device_monitoring/data/device_monitoring_repository.dart';
+import '../features/guard_ops/data/guard_ops_repository.dart';
 import '../features/guard_reviews/data/guard_reviews_repository.dart';
+import '../features/guests/data/admin_guests_repository.dart';
 import '../features/live_gate_monitoring/data/gate_monitoring_repository.dart';
+import '../features/monitoring/data/admin_monitoring_repository.dart';
 import '../features/overview/state/overview_providers.dart';
 import '../features/parking_management/data/parking_repository.dart';
+import '../features/reports/data/admin_reports_repository.dart';
+import '../features/users/data/admin_users_repository.dart';
+import '../features/vehicles_rfid/data/admin_vehicles_rfid_repository.dart';
 import '../shared/fixtures/scenario_simulator.dart';
 import '../shared/fixtures/synthetic_fixtures.dart';
 import '../shared/models/auth_models.dart';
@@ -77,20 +84,42 @@ final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((ref) {
 });
 
 /// Real WebSocket Client (`lib/core/network/ws_client.dart`) for `/api/v1/ws/updates`.
+/// Mints one-use 30s live tickets via `POST /api/v1/me/live-ticket` and sends
+/// `Sec-WebSocket-Protocol: sentry.live.v1, ticket.<ticket>` (never in query params).
 final Provider<WsRealtimeClient> wsRealtimeClientProvider =
     Provider<WsRealtimeClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final sessionStore = ref.watch(sessionStoreProvider);
   final coordinator = ref.watch(wsCoordinatorProvider);
+  final authRepo = ref.watch(authRepositoryProvider);
   final client = WsRealtimeClient(
     config: config,
     sessionStore: sessionStore,
     coordinator: coordinator,
+    fetchLiveTicket: () async {
+      final res = await authRepo.createLiveTicket();
+      return res.ok ? res.data : null;
+    },
     onTargetedInvalidation: (_) {
       ref.read(sentryScenarioProvider.notifier).forceFullSnapshotResync();
     },
+    onTopicUpdate: (update) {
+      final topic = update.topic;
+      if (topic == WsLiveTopics.lotAvailability ||
+          topic == WsLiveTopics.assignment ||
+          topic == WsLiveTopics.reviewQueue ||
+          topic == WsLiveTopics.monitor) {
+        ref.read(sentryScenarioProvider.notifier).forceFullSnapshotResync();
+      }
+      if (topic == WsLiveTopics.guestVisits ||
+          topic == WsLiveTopics.adminDashboard ||
+          topic == WsLiveTopics.exportReady) {
+        ref.read(desktopOpsControllerProvider.notifier).refreshRealOpsSnapshot();
+      }
+    },
     onFullResyncRequired: (_) {
       ref.read(sentryScenarioProvider.notifier).forceFullSnapshotResync();
+      ref.read(desktopOpsControllerProvider.notifier).refreshRealOpsSnapshot();
     },
   );
   ref.onDispose(() {
@@ -99,10 +128,47 @@ final Provider<WsRealtimeClient> wsRealtimeClientProvider =
   return client;
 });
 
-/// Feature Repository Providers (`DATA_SOURCE=real` HTTP adapters).
+/// Feature Repository Providers (`DATA_SOURCE=real` Contract 1.1.0 HTTP adapters — all 142 routes).
 final Provider<AuthRepository> authRepositoryProvider =
     Provider<AuthRepository>((ref) {
   return AuthRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final Provider<GuardOpsRepository> guardOpsRepositoryProvider =
+    Provider<GuardOpsRepository>((ref) {
+  return GuardOpsRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final Provider<AdminUsersRepository> adminUsersRepositoryProvider =
+    Provider<AdminUsersRepository>((ref) {
+  return AdminUsersRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final Provider<AdminVehiclesRfidRepository>
+    adminVehiclesRfidRepositoryProvider =
+    Provider<AdminVehiclesRfidRepository>((ref) {
+  return AdminVehiclesRfidRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final Provider<AdminGuestsRepository> adminGuestsRepositoryProvider =
+    Provider<AdminGuestsRepository>((ref) {
+  return AdminGuestsRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final Provider<AdminMonitoringRepository> adminMonitoringRepositoryProvider =
+    Provider<AdminMonitoringRepository>((ref) {
+  return AdminMonitoringRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final Provider<AdminReportsRepository> adminReportsRepositoryProvider =
+    Provider<AdminReportsRepository>((ref) {
+  return AdminReportsRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final Provider<AdminAuditSettingsRepository>
+    adminAuditSettingsRepositoryProvider =
+    Provider<AdminAuditSettingsRepository>((ref) {
+  return AdminAuditSettingsRepository(apiClient: ref.watch(apiClientProvider));
 });
 
 final overviewRepositoryProvider = Provider<OverviewRepository>((ref) {
@@ -159,9 +225,11 @@ final administrationRepositoryProvider =
   return AdministrationRepository(apiClient: ref.watch(apiClientProvider));
 });
 
-/// Authenticated session state (`SessionDto?` + optional banners).
+/// Authenticated session state (`SessionDto?` + optional in-memory first-login ticket + banners).
 class AuthState {
   final SessionDto? session;
+  final FirstLoginTicketData? pendingFirstLoginTicket;
+  final String? pendingFirstLoginUniversityId;
   final bool isLoading;
   final String? errorBanner;
   final String? sessionExpiredBanner;
@@ -169,6 +237,8 @@ class AuthState {
 
   const AuthState({
     this.session,
+    this.pendingFirstLoginTicket,
+    this.pendingFirstLoginUniversityId,
     this.isLoading = false,
     this.errorBanner,
     this.sessionExpiredBanner,
@@ -177,6 +247,10 @@ class AuthState {
 
   bool get isAuthenticated => session != null && !session!.isExpired();
 
+  bool get requiresFirstLoginSetup =>
+      pendingFirstLoginTicket != null ||
+      (isAuthenticated && session!.firstLoginRequired);
+
   ProfileDto? get profile => session?.profile;
 
   UserRole get role => session?.profile.role ?? UserRole.guard;
@@ -184,6 +258,9 @@ class AuthState {
   AuthState copyWith({
     SessionDto? session,
     bool clearSession = false,
+    FirstLoginTicketData? pendingFirstLoginTicket,
+    String? pendingFirstLoginUniversityId,
+    bool clearFirstLoginTicket = false,
     bool? isLoading,
     String? errorBanner,
     bool clearError = false,
@@ -194,6 +271,13 @@ class AuthState {
   }) {
     return AuthState(
       session: clearSession ? null : (session ?? this.session),
+      pendingFirstLoginTicket: clearFirstLoginTicket
+          ? null
+          : (pendingFirstLoginTicket ?? this.pendingFirstLoginTicket),
+      pendingFirstLoginUniversityId: clearFirstLoginTicket
+          ? null
+          : (pendingFirstLoginUniversityId ??
+              this.pendingFirstLoginUniversityId),
       isLoading: isLoading ?? this.isLoading,
       errorBanner: clearError ? null : (errorBanner ?? this.errorBanner),
       sessionExpiredBanner: clearSessionExpired
@@ -569,8 +653,68 @@ class AuthController extends StateNotifier<AuthState> {
     return ApiEnvelope.success(true, requestId: 'mock-pwd-change-200');
   }
 
-  /// Completes forced first-login password setup (`first_login_required == true`)
-  /// with matching validation, clearing the flag so the operator enters [DesktopShell].
+  /// Contract 1.1.0 First-Login Step 1: `POST /api/v1/auth/first-login`.
+  /// Keeps `setup_ticket` strictly in memory on [AuthState] (never persisted or logged).
+  Future<ApiEnvelope<FirstLoginTicketData>> startFirstLogin({
+    required String universityId,
+    required String password,
+  }) async {
+    final cleanId = universityId.trim();
+    if (cleanId.isEmpty || password.isEmpty) {
+      return ApiEnvelope.failure(
+        code: ErrorCatalog.validationError,
+        message: 'University ID and temporary password are required.',
+        httpStatus: 422,
+      );
+    }
+
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      clearInfo: true,
+      clearSessionExpired: true,
+    );
+
+    if (config.isReal && authRepository != null) {
+      final res = await authRepository!.startFirstLogin(
+        FirstLoginRequest(universityId: cleanId, password: password),
+      );
+      if (res.ok && res.data != null) {
+        state = state.copyWith(
+          isLoading: false,
+          pendingFirstLoginTicket: res.data,
+          pendingFirstLoginUniversityId: cleanId,
+          clearError: true,
+        );
+      } else {
+        state = state.copyWith(
+          isLoading: false,
+          errorBanner: res.error != null
+              ? '${Phase4ApiFailure.fromError(res.error!, requestId: res.meta.requestId).userDisplayMessage} [Request ID: ${res.meta.requestId}]'
+              : 'Unable to start first-login setup. [Request ID: ${res.meta.requestId}]',
+        );
+      }
+      return res;
+    }
+
+    // Mock mode first-login ticket simulation
+    final ticket = FirstLoginTicketData(
+      setupTicket: 'mock-setup-ticket-$cleanId',
+      expiresIn: 600,
+      next: 'set_password',
+    );
+    state = state.copyWith(
+      isLoading: false,
+      pendingFirstLoginTicket: ticket,
+      pendingFirstLoginUniversityId: cleanId,
+      clearError: true,
+    );
+    return ApiEnvelope.success(ticket, requestId: 'mock-first-login-200');
+  }
+
+  /// Completes forced first-login password setup:
+  /// - Contract 1.1.0 2-step flow (`POST /api/v1/auth/first-login/complete` with `setup_ticket`) -> routes back to Sign In
+  /// - Legacy/Mock session-based `first_login_required == true` -> unlocks [DesktopShell]
   Future<ApiEnvelope<bool>> completeFirstLoginPassword({
     required String newPassword,
     required String confirmPassword,
@@ -598,6 +742,31 @@ class AuthController extends StateNotifier<AuthState> {
       );
     }
 
+    // Contract 1.1.0 2-step flow using in-memory `setup_ticket`
+    final pendingTicket = state.pendingFirstLoginTicket;
+    if (pendingTicket != null) {
+      if (config.isReal && authRepository != null) {
+        final res = await authRepository!.completeFirstLogin(
+          FirstLoginCompleteRequest(
+            setupTicket: pendingTicket.setupTicket,
+            newPassword: newPassword,
+            repeatPassword: confirmPassword,
+          ),
+        );
+        if (!res.ok) {
+          return ApiEnvelope<bool>(
+            ok: false,
+            error: res.error,
+            meta: res.meta,
+          );
+        }
+      }
+      state = const AuthState(
+        infoBanner: 'Password set successfully. Please sign in with your new password.',
+      );
+      return ApiEnvelope.success(true, requestId: 'first-login-complete');
+    }
+
     final current = state.session;
     if (current == null) {
       return ApiEnvelope.failure(
@@ -608,7 +777,6 @@ class AuthController extends StateNotifier<AuthState> {
     }
 
     if (config.isReal && authRepository != null) {
-      // TODO(API): confirm dedicated /api/v1/auth/first-login/password if separate from /password/change
       final res = await authRepository!.changePassword(
         PasswordChangeRequest(
           currentPassword: 'SENTRY-WELCOME-2026!',
@@ -624,9 +792,15 @@ class AuthController extends StateNotifier<AuthState> {
     await sessionStore.saveSession(updatedSession);
     state = state.copyWith(
       session: updatedSession,
+      clearFirstLoginTicket: true,
       clearError: true,
     );
     return ApiEnvelope.success(true, requestId: 'first-login-complete');
+  }
+
+  /// Cancels an in-memory first-login setup ticket and returns to Sign In.
+  void cancelFirstLoginSetup() {
+    state = const AuthState();
   }
 
   /// Handles HTTP 401 refresh failure or WebSocket 1008 session expiration.
@@ -809,8 +983,12 @@ enum DesktopNavTab {
   bool get isAdminOnly => roleScope == NavRoleScope.adminOnly;
   bool get isGuardOnly => roleScope == NavRoleScope.guardOnly;
 
-  bool isVisibleFor(UserRole role) =>
-      role.isAdmin ? isAdminOnly : isGuardOnly;
+  /// Contract 1.1.0 contains 0 `/announcements` routes; keep announcements hidden
+  /// so every visible navigation item maps to live Contract 1.1.0 endpoints.
+  bool isVisibleFor(UserRole role) {
+    if (this == DesktopNavTab.announcements) return false;
+    return role.isAdmin ? isAdminOnly : isGuardOnly;
+  }
 
   static DesktopNavTab defaultFor(UserRole role) =>
       role.isAdmin ? DesktopNavTab.dashboard : DesktopNavTab.guardReviewQueue;

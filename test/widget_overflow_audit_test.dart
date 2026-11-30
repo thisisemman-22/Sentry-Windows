@@ -102,7 +102,6 @@ void main() {
         'guests',
         'monitoring',
         'reports',
-        'announcements',
         'audit',
         'settings',
       ]) {
@@ -227,7 +226,6 @@ void main() {
       'guests',
       'monitoring',
       'reports',
-      'announcements',
       'audit',
       'settings',
     ]) {

@@ -621,17 +621,17 @@ void main() {
       'Part D (Prompt 3 Audit): Production-First Default & Hidden Developer Backdoor',
       () {
     test(
-      'AppConfig.fromEnvironment() defaults to DATA_SOURCE=real and APP_ENV=production with API_URL_PLACEHOLDER',
+      'AppConfig.fromEnvironment() defaults to DATA_SOURCE=real and APP_ENV=production with Contract 1.1.0 local dev stack URL',
       () {
         final cfg = AppConfig.fromEnvironment();
         expect(cfg.dataSource, DataSourceMode.real);
         expect(cfg.isReal, isTrue);
         expect(cfg.isMock, isFalse);
         expect(cfg.appEnv, 'production');
-        expect(cfg.apiBaseUrl, 'https://API_URL_PLACEHOLDER.local:8000');
+        expect(cfg.apiBaseUrl, 'http://127.0.0.1:8765');
         expect(
           cfg.wsBaseUrl,
-          'wss://API_URL_PLACEHOLDER.local:8000/api/v1/ws/updates',
+          'ws://127.0.0.1:8765/api/v1/ws/updates',
         );
       },
     );
