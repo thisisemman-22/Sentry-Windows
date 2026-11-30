@@ -52,13 +52,13 @@ class SentryDesktopApp extends ConsumerWidget {
                   apiBaseUrl: config.apiBaseUrl,
                   wsBaseUrl: config.wsBaseUrl,
                 )
-              : authState.isAuthenticated
-                  ? (authState.session!.firstLoginRequired
-                      ? const FirstLoginPasswordScreen(
-                          key: ValueKey('first_login_password_screen'),
-                        )
-                      : const DesktopShell(key: ValueKey('shell')))
-                  : const LoginScreen(key: ValueKey('login')),
+              : authState.requiresFirstLoginSetup
+                  ? const FirstLoginPasswordScreen(
+                      key: ValueKey('first_login_password_screen'),
+                    )
+                  : authState.isAuthenticated
+                      ? const DesktopShell(key: ValueKey('shell'))
+                      : const LoginScreen(key: ValueKey('login')),
         ),
       ),
     );

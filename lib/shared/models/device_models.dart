@@ -1,9 +1,9 @@
 import '../../core/network/api_envelope.dart';
 
-/// Registered Edge & AI Producer Device DTO (`GET /api/v1/devices` — D01 through D07).
-/// Derived status rules:
-/// - Heartbeat interval: 10s
-/// - Offline threshold: > 30s without heartbeat -> `offline`
+/// Registered Edge & AI Producer Device DTO (`GET /api/v1/guard/monitor/cameras` / `/api/v1/admin/system/devices`).
+/// Contract 1.1.0 derived status rules:
+/// - Heartbeat interval: 60s
+/// - Offline threshold: > 180s without heartbeat -> `offline` (marks sensed slots `unknown`, never allocatable)
 class DeviceDto {
   final String deviceCode; // D01..D07
   final String producerId; // e.g. 'plate-entry-01'
@@ -37,12 +37,12 @@ class DeviceDto {
     this.mappedLotCode,
   });
 
-  /// Derives effective status based on the 30-second heartbeat timeout rule.
-  String effectiveStatus([DateTime? nowUtc]) {
+  /// Derives effective status based on the Contract 1.1.0 180-second heartbeat timeout rule.
+  String effectiveStatus([DateTime? nowUtc, int offlineAfterSeconds = 180]) {
     if (reportedStatus == 'offline') return 'offline';
     final check = (nowUtc ?? DateTime.now()).toUtc();
     final elapsedSeconds = check.difference(lastReceivedAtUtc).inSeconds;
-    if (elapsedSeconds > 30) {
+    if (elapsedSeconds > offlineAfterSeconds) {
       return 'offline';
     }
     return reportedStatus;

@@ -10,16 +10,17 @@ import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/fixtures/scenario_simulator.dart';
+import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../../shared/models/parking_models.dart';
 import '../../../shared/models/spec_2026_models.dart';
 import '../../access_logs/presentation/report_export_dialog.dart';
 
-/// Unified `Reports` workspace:
-/// - Guard sees 3 presets (`Occupancy`, `Entries & Exits`, `Review Cases`)
-/// - Admin sees all 6 presets (adds `Vehicles`, `Users`, `Guests`)
-/// - Filters: Date Range, Lot (B1–B5), Role, Status
-/// - Masked identifier preview table (no raw email/plate exposure in shared previews)
-/// - CSV/PDF export saved via OS Save Dialog + recorded in Export History
+/// Admin-only `Reports` workspace aligned with Contract 1.1.0 (all 9 reports):
+/// - `access`, `cases`, `devices`, `guards`, `guests`, `parking`, `rfid`, `users`, `vehicles`
+/// - Strictly enforces Contract 1.1.0 `status` filter rules (hides/omits `status` on
+///   `access`, `devices`, `guards`, and `parking` to prevent `422 STATUS_FILTER`).
+/// - Async export polling in `DATA_SOURCE=real`:
+///   `POST /api/v1/admin/reports/{report}/export` -> poll `GET /exports/{id}` -> download via `file_selector`.
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
 
@@ -28,13 +29,24 @@ class ReportsScreen extends ConsumerStatefulWidget {
 }
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
-  ReportPreset _preset = ReportPreset.occupancy;
+  ContractReportType _report = ContractReportType.parking;
   String _dateWindow = 'Last 7 Days';
   String _lotFilter = 'All';
   String _roleFilter = 'All';
   String _statusFilter = 'All';
   bool _isExporting = false;
   String? _exportFeedback;
+  bool _exportIsError = false;
+
+  void _selectReport(ContractReportType next) {
+    setState(() {
+      _report = next;
+      // Reset status filter whenever switching report so an invalid status can never be sent.
+      _statusFilter = 'All';
+      _exportFeedback = null;
+      _exportIsError = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,21 +66,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final sysState = ref.watch(sentryScenarioProvider);
     final ops = ref.watch(desktopOpsControllerProvider);
 
-    final availablePresets =
-        ReportPreset.values.where((r) => isAdmin || !r.adminOnly).toList();
-    if (!availablePresets.contains(_preset)) {
-      _preset = availablePresets.first;
-    }
+    final statusOptions = <String>[
+      'All',
+      ..._report.allowedStatuses,
+    ];
+    final effectiveStatus =
+        statusOptions.contains(_statusFilter) ? _statusFilter : 'All';
 
-    final previewRows = _buildPreviewRows(_preset, sysState, ops);
+    final previewRows = _buildPreviewRows(_report, sysState, ops, effectiveStatus);
 
     return ScreenScaffold(
       children: [
         PageIntro(
           title: 'Reports',
-          subtitle: isAdmin
-              ? 'Generate filtered Occupancy, Entries & Exits, Vehicles, Users, Guests, and Review Cases reports.'
-              : 'Generate Occupancy, Entries & Exits, and Review Cases operational reports.',
+          subtitle:
+              'All 9 Contract 1.1.0 operational reports with masked previews and CSV/PDF async exports.',
           actions: [
             Wrap(
               spacing: 8,
@@ -78,7 +90,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   key: const Key('reports_export_csv_btn'),
                   onPressed: _isExporting || profile == null
                       ? null
-                      : () => _exportReport('csv', previewRows, profile),
+                      : () => _exportReport(
+                          'csv', previewRows, profile, effectiveStatus),
                   icon: const Icon(Icons.table_chart_outlined, size: 17),
                   label: const Text('Export CSV'),
                 ),
@@ -86,7 +99,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   key: const Key('reports_export_pdf_btn'),
                   onPressed: _isExporting || profile == null
                       ? null
-                      : () => _exportReport('pdf', previewRows, profile),
+                      : () => _exportReport(
+                          'pdf', previewRows, profile, effectiveStatus),
                   icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
                   label: const Text('Export PDF'),
                 ),
@@ -97,9 +111,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         if (_exportFeedback != null) ...[
           const SizedBox(height: 14),
           Callout(
-            tone: PillTone.ok,
-            icon: Icons.file_download_done_outlined,
-            title: 'Report exported',
+            tone: _exportIsError ? PillTone.err : PillTone.ok,
+            icon: _exportIsError
+                ? Icons.error_outline_rounded
+                : Icons.file_download_done_outlined,
+            title: _exportIsError ? 'Export failed' : 'Report exported',
             message: _exportFeedback!,
           ),
         ],
@@ -118,12 +134,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final preset in availablePresets)
+                  for (final report in ContractReportType.values)
                     ChoiceChip(
-                      key: Key('report_preset_${preset.wireValue}'),
-                      label: Text(preset.label),
-                      selected: _preset == preset,
-                      onSelected: (_) => setState(() => _preset = preset),
+                      key: Key('report_preset_${report.wireValue}'),
+                      label: Text(report.label),
+                      selected: _report == report,
+                      onSelected: (_) => _selectReport(report),
                     ),
                 ],
               ),
@@ -163,20 +179,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     ],
                     onChanged: (v) => setState(() => _roleFilter = v),
                   ),
-                  _buildDropdownFilter(
-                    key: const Key('report_status_dropdown'),
-                    label: 'Status',
-                    value: _statusFilter,
-                    items: const [
-                      'All',
-                      'active',
-                      'closed',
-                      'pending',
-                      'approved',
-                      'denied',
-                    ],
-                    onChanged: (v) => setState(() => _statusFilter = v),
-                  ),
+                  if (_report.supportsStatusFilter)
+                    _buildDropdownFilter(
+                      key: const Key('report_status_dropdown'),
+                      label: 'Status',
+                      value: effectiveStatus,
+                      items: statusOptions,
+                      onChanged: (v) => setState(() => _statusFilter = v),
+                    ),
                 ],
               ),
             ],
@@ -190,7 +200,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SectionHeader(
-                title: 'Preview — ${_preset.label}',
+                title: 'Preview — ${_report.label}',
                 subtitle:
                     '${previewRows.length > 1 ? previewRows.length - 1 : 0} row(s) matching filters.',
               ),
@@ -343,12 +353,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   List<List<String>> _buildPreviewRows(
-    ReportPreset preset,
+    ContractReportType report,
     SentrySystemState sys,
     dynamic ops,
+    String statusFilter,
   ) {
-    switch (preset) {
-      case ReportPreset.occupancy:
+    switch (report) {
+      case ContractReportType.parking:
         final summaries = sys.computeLotSummaries().where(
               (l) => _lotFilter == 'All' || l.lotCode == _lotFilter,
             );
@@ -364,10 +375,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               '${l.allocationHeld}',
             ],
         ];
-      case ReportPreset.entriesExits:
+      case ContractReportType.access:
         final visits = sys.visits.where((v) {
           if (_lotFilter != 'All' && v.lotCode != _lotFilter) return false;
-          if (_statusFilter != 'All' && v.status != _statusFilter) return false;
           return true;
         });
         return [
@@ -382,14 +392,51 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ManilaTime.formatDateTime(v.enteredAtUtc),
             ],
         ];
-      case ReportPreset.vehicles:
+      case ContractReportType.devices:
+        return [
+          const ['Code', 'Producer', 'Kind', 'Location', 'Status'],
+          for (final d in sys.devices)
+            [
+              d.deviceCode,
+              d.producerId,
+              d.deviceType,
+              d.locationLabel,
+              d.effectiveStatus(),
+            ],
+        ];
+      case ContractReportType.guards:
+        return [
+          const ['Code', 'Guard', 'Station', 'Status'],
+          for (final g in ops.guardAccounts)
+            [
+              g.userCode,
+              g.fullName,
+              g.assignedStation,
+              g.isActive ? 'active' : 'inactive',
+            ],
+        ];
+      case ContractReportType.rfid:
+        return [
+          const ['Tag ID', 'RFID UID', 'Vehicle', 'User', 'Status'],
+          for (final t in ops.rfidTags.where(
+            (t) => statusFilter == 'All' || t.status == statusFilter,
+          ))
+            [
+              t.tagId,
+              t.rfidUid,
+              t.assignedVehicleCode ?? 'Unassigned',
+              t.assignedUserCode ?? '—',
+              t.status,
+            ],
+        ];
+      case ContractReportType.vehicles:
         final rows = <List<String>>[
           const ['User (Masked)', 'Role', 'Vehicle', 'Plate / RFID', 'Status'],
         ];
         for (final u in sys.participantDirectory) {
           if (_roleFilter != 'All' && u.roleCode != _roleFilter) continue;
           for (final v in u.vehicles) {
-            if (_statusFilter != 'All' && v.approvalStatus != _statusFilter) {
+            if (statusFilter != 'All' && v.approvalStatus != statusFilter) {
               continue;
             }
             rows.add([
@@ -402,11 +449,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           }
         }
         return rows;
-      case ReportPreset.users:
+      case ContractReportType.users:
         return [
           const ['Code', 'Identifier (Masked)', 'Role', 'Face Status', 'Account'],
-          for (final u in sys.participantDirectory.where(
-              (u) => _roleFilter == 'All' || u.roleCode == _roleFilter))
+          for (final u in sys.participantDirectory.where((u) {
+            if (_roleFilter != 'All' && u.roleCode != _roleFilter) return false;
+            if (statusFilter != 'All' && u.status != statusFilter) return false;
+            return true;
+          }))
             [
               u.userCode,
               maskIdentifierForReport(u.email),
@@ -415,9 +465,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               u.status,
             ],
         ];
-      case ReportPreset.guests:
+      case ContractReportType.guests:
         final reqs = ops.guestVisitRequests.where(
-          (g) => _statusFilter == 'All' || g.status == _statusFilter,
+          (g) => statusFilter == 'All' || g.status == statusFilter,
         );
         return [
           const ['Guest', 'Contact (Masked)', 'Host', 'Plate', 'Status'],
@@ -430,10 +480,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               g.status,
             ],
         ];
-      case ReportPreset.reviewCases:
+      case ContractReportType.cases:
         final cases = sys.reviewQueue.where((c) {
-          if (_statusFilter == 'pending' && c.isResolved) return false;
-          if (_statusFilter == 'approved' && !c.isResolved) return false;
+          if (statusFilter == 'open' && c.isResolved) return false;
+          if (statusFilter == 'resolved' && !c.isResolved) return false;
           return true;
         });
         return [
@@ -444,7 +494,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               c.plateText ?? c.rfidUid ?? 'Unknown',
               c.reasonMessage,
               c.outcome,
-              c.isResolved ? (c.resolvedAction ?? 'resolved') : 'pending',
+              c.isResolved ? (c.resolvedAction ?? 'resolved') : 'open',
             ],
         ];
     }
@@ -454,26 +504,74 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     String format,
     List<List<String>> rows,
     dynamic actor,
+    String effectiveStatus,
   ) async {
-    setState(() => _isExporting = true);
-    final ext = format.toLowerCase();
-    final fileName =
-        'sentry_${_preset.wireValue}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    setState(() {
+      _isExporting = true;
+      _exportIsError = false;
+      _exportFeedback = null;
+    });
 
-    final Uint8List bytes;
-    if (ext == 'csv') {
-      final csvText = rows
-          .map((r) => r.map((c) => '"${c.replaceAll('"', '""')}"').join(','))
-          .join('\r\n');
-      bytes = Uint8List.fromList(utf8.encode('$csvText\r\n'));
-    } else {
-      final now = DateTime.now().toUtc();
-      bytes = LocalReportGenerator.generatePdfBytes(
-        scope: ReportExportScope.parkingUtilization,
-        state: ref.read(sentryScenarioProvider),
-        dateFromUtc: now.subtract(const Duration(days: 7)),
-        dateToUtc: now,
+    final ext = format.toLowerCase();
+    var fileName =
+        'sentry_${_report.wireValue}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final config = ref.read(appConfigProvider);
+    Uint8List? bytes;
+
+    if (config.isReal) {
+      final reportsRepo = ref.read(adminReportsRepositoryProvider);
+      final reqRes = await reportsRepo.requestExport(
+        report: _report,
+        request: AdminReportExportRequest(
+          format: ext,
+          lot: _lotFilter == 'All' ? null : _lotFilter,
+          role: _roleFilter == 'All' ? null : _roleFilter,
+          status: _report.supportsStatusFilter && effectiveStatus != 'All'
+              ? effectiveStatus
+              : null,
+        ),
       );
+      if (!mounted) return;
+      if (!reqRes.ok || reqRes.data == null) {
+        setState(() {
+          _isExporting = false;
+          _exportIsError = true;
+          _exportFeedback =
+              '${reqRes.error?.code ?? 'EXPORT_FAILED'}: ${reqRes.error?.message ?? 'Unable to queue report export.'} [Request ID: ${reqRes.meta.requestId}]';
+        });
+        return;
+      }
+      final polled = await reportsRepo.pollAndDownloadExport(reqRes.data!.exportId);
+      if (!mounted) return;
+      if (!polled.ok || polled.data == null) {
+        setState(() {
+          _isExporting = false;
+          _exportIsError = true;
+          _exportFeedback =
+              '${polled.error?.code ?? 'EXPORT_DOWNLOAD_FAILED'}: ${polled.error?.message ?? 'Export download failed.'} [Request ID: ${polled.meta.requestId}]';
+        });
+        return;
+      }
+      bytes = polled.data!.bytes;
+      if (polled.data!.job.fileName != null &&
+          polled.data!.job.fileName!.isNotEmpty) {
+        fileName = polled.data!.job.fileName!;
+      }
+    } else {
+      if (ext == 'csv') {
+        final csvText = rows
+            .map((r) => r.map((c) => '"${c.replaceAll('"', '""')}"').join(','))
+            .join('\r\n');
+        bytes = Uint8List.fromList(utf8.encode('$csvText\r\n'));
+      } else {
+        final now = DateTime.now().toUtc();
+        bytes = LocalReportGenerator.generatePdfBytes(
+          scope: ReportExportScope.parkingUtilization,
+          state: ref.read(sentryScenarioProvider),
+          dateFromUtc: now.subtract(const Duration(days: 7)),
+          dateToUtc: now,
+        );
+      }
     }
 
     String? savedPath;
@@ -490,9 +588,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     if (!mounted) return;
     if (savedPath != null) {
-      final summary = 'Window=$_dateWindow, Lot=$_lotFilter, Role=$_roleFilter, Status=$_statusFilter';
+      final summary =
+          'Window=$_dateWindow, Lot=$_lotFilter, Role=$_roleFilter${_report.supportsStatusFilter ? ', Status=$effectiveStatus' : ''}';
       ref.read(desktopOpsControllerProvider.notifier).recordReportExport(
-            presetLabel: _preset.label,
+            presetLabel: _report.label,
             format: format,
             filterSummary: summary,
             actor: actor,
@@ -500,8 +599,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }
     setState(() {
       _isExporting = false;
+      _exportIsError = false;
       _exportFeedback = savedPath != null
-          ? 'Saved ${format.toUpperCase()} report to $savedPath (${bytes.length} bytes).'
+          ? 'Saved ${format.toUpperCase()} report to $savedPath (${bytes!.length} bytes).'
           : 'Export cancelled.';
     });
   }

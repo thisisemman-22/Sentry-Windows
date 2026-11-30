@@ -472,6 +472,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               runSpacing: 4,
               children: [
                 TextButton(
+                  key: const Key('first_login_setup_link'),
+                  onPressed: authState.isLoading
+                      ? null
+                      : () async {
+                          await ref
+                              .read(authControllerProvider.notifier)
+                              .startFirstLogin(
+                                universityId: _usernameCtrl.text,
+                                password: _passwordCtrl.text,
+                              );
+                        },
+                  child: const Text('First-time / Reset login'),
+                ),
+                TextButton(
                   key: const Key('guard_activation_link'),
                   onPressed: authState.isLoading
                       ? null

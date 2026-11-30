@@ -540,7 +540,7 @@ String? _sectionLabelFor(DesktopNavTab tab, {required bool isAdmin}) {
   return switch (tab) {
     DesktopNavTab.dashboard => 'OPERATIONS',
     DesktopNavTab.users => 'DIRECTORY & FLEET',
-    DesktopNavTab.announcements => 'SYSTEM',
+    DesktopNavTab.audit => 'SYSTEM',
     _ => null,
   };
 }

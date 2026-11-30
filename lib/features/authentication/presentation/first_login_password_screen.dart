@@ -239,9 +239,18 @@ class _FirstLoginPasswordScreenState
                         key: const Key('first_login_logout_button'),
                         onPressed: _isSubmitting
                             ? null
-                            : () => ref
-                                .read(authControllerProvider.notifier)
-                                .signOut(),
+                            : () {
+                                final ctrl =
+                                    ref.read(authControllerProvider.notifier);
+                                if (ref
+                                        .read(authControllerProvider)
+                                        .pendingFirstLoginTicket !=
+                                    null) {
+                                  ctrl.cancelFirstLoginSetup();
+                                } else {
+                                  ctrl.signOut();
+                                }
+                              },
                         child: const Text('Cancel & sign out'),
                       ),
                     ],

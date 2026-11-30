@@ -157,9 +157,9 @@ class Phase4Meta {
     final requestId = requireUuid(map, 'request_id', 'Meta');
     final timestamp = parseStrictUtcDateTime(map['timestamp'], 'Meta.timestamp');
     final version = requireString(map, 'contract_version', 'Meta');
-    if (version != '1.0.0') {
+    if (version != '1.0.0' && version != '1.1.0') {
       throw ContractViolation(
-        'Meta.contract_version must equal "1.0.0", got "$version".',
+        'Meta.contract_version must be "1.0.0" or "1.1.0", got "$version".',
       );
     }
     final replay = requireBool(map, 'idempotent_replay', 'Meta');
@@ -398,8 +398,28 @@ sealed class Phase4ApiFailure implements Exception {
         return MethodNotAllowedFailure(httpStatus: s, code: c, serverMessage: m, requestId: requestId);
       case ErrorCatalog.internalError:
         return InternalErrorFailure(httpStatus: s, code: c, serverMessage: m, requestId: requestId);
+      case ErrorCatalog.firstLoginTicketInvalid:
+        return FirstLoginTicketInvalidFailure(httpStatus: s, code: c, serverMessage: m, requestId: requestId);
+      case ErrorCatalog.guestParkingNotAvailable:
+        return GuestParkingNotAvailableFailure(httpStatus: s, code: c, serverMessage: m, requestId: requestId);
+      case ErrorCatalog.rateLimited:
+        return RateLimitedFailure(httpStatus: s, code: c, serverMessage: m, requestId: requestId, retryAfterSeconds: r ?? 30);
+      case ErrorCatalog.conflict:
+        return ConflictFailure(
+          httpStatus: s,
+          code: error.effectiveCode,
+          serverMessage: m,
+          requestId: requestId,
+        );
+      case ErrorCatalog.requestInvalid:
+        return ValidationErrorFailure(
+          httpStatus: s,
+          code: error.effectiveCode,
+          serverMessage: m,
+          requestId: requestId,
+        );
       default:
-        return UnexpectedResponseFailure(httpStatus: s, code: c, serverMessage: m, requestId: requestId, retryAfterSeconds: r);
+        return UnexpectedResponseFailure(httpStatus: s, code: error.effectiveCode, serverMessage: m, requestId: requestId, retryAfterSeconds: r);
     }
   }
 
@@ -613,6 +633,30 @@ final class InternalErrorFailure extends Phase4ApiFailure {
   const InternalErrorFailure({required super.httpStatus, required super.code, required super.serverMessage, required super.requestId});
   @override
   String get userDisplayMessage => 'Internal backend error. Share Request ID ($requestId) with backend support.';
+}
+
+final class FirstLoginTicketInvalidFailure extends Phase4ApiFailure {
+  const FirstLoginTicketInvalidFailure({required super.httpStatus, required super.code, required super.serverMessage, required super.requestId});
+  @override
+  String get userDisplayMessage => 'First-login setup ticket is invalid or expired. Start first-login again.';
+}
+
+final class GuestParkingNotAvailableFailure extends Phase4ApiFailure {
+  const GuestParkingNotAvailableFailure({required super.httpStatus, required super.code, required super.serverMessage, required super.requestId});
+  @override
+  String get userDisplayMessage => 'Guest parking visibility is not enabled for this account.';
+}
+
+final class RateLimitedFailure extends Phase4ApiFailure {
+  const RateLimitedFailure({required super.httpStatus, required super.code, required super.serverMessage, required super.requestId, super.retryAfterSeconds});
+  @override
+  String get userDisplayMessage => 'Too many attempts. Wait ${retryAfterSeconds ?? 30}s before trying again.';
+}
+
+final class ConflictFailure extends Phase4ApiFailure {
+  const ConflictFailure({required super.httpStatus, required super.code, required super.serverMessage, required super.requestId});
+  @override
+  String get userDisplayMessage => 'State conflict ($code). Refresh state and verify before retrying.';
 }
 
 final class UnexpectedResponseFailure extends Phase4ApiFailure {

@@ -143,6 +143,53 @@ class AuthRepository {
     );
   }
 
+  /// Contract 1.1.0 (`first-login`): Step 1 — exchange university ID + General Password
+  /// for a short-lived in-memory `setup_ticket`.
+  Future<ApiEnvelope<FirstLoginTicketData>> startFirstLogin(
+    FirstLoginRequest request,
+  ) {
+    return apiClient.post<FirstLoginTicketData>(
+      '/api/v1/auth/first-login',
+      body: request.toJson(),
+      includeAuth: false,
+      autoIdempotencyKey: false,
+      parser: FirstLoginTicketData.fromJson,
+    );
+  }
+
+  /// Contract 1.1.0 (`first-login`): Step 2 — complete forced password setup using `setup_ticket`.
+  Future<ApiEnvelope<FirstLoginCompleteData>> completeFirstLogin(
+    FirstLoginCompleteRequest request,
+  ) {
+    return apiClient.post<FirstLoginCompleteData>(
+      '/api/v1/auth/first-login/complete',
+      body: request.toJson(),
+      includeAuth: false,
+      autoIdempotencyKey: false,
+      parser: FirstLoginCompleteData.fromJson,
+    );
+  }
+
+  /// Contract 1.1.0 (`member`): Read caller's own face enrollment status (`GET /api/v1/me/face`).
+  Future<ApiEnvelope<MemberFaceStatusData>> getMyFaceStatus() {
+    return apiClient.get<MemberFaceStatusData>(
+      '/api/v1/me/face',
+      includeAuth: true,
+      parser: MemberFaceStatusData.fromJson,
+    );
+  }
+
+  /// Contract 1.1.0 (`member`): Mint a one-use 30s WebSocket live-update ticket (`POST /api/v1/me/live-ticket`).
+  Future<ApiEnvelope<LiveTicketData>> createLiveTicket() {
+    return apiClient.post<LiveTicketData>(
+      '/api/v1/me/live-ticket',
+      body: const <String, dynamic>{},
+      includeAuth: true,
+      autoIdempotencyKey: false,
+      parser: LiveTicketData.fromJson,
+    );
+  }
+
   // Compatibility alias for existing callers if needed.
   Future<ApiEnvelope<bool>> logoutReal() => logoutCurrentSession();
 }
