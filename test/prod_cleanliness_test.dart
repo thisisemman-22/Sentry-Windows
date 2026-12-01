@@ -100,7 +100,7 @@ void main() {
       expect(find.text('Campus overview'), findsOneWidget);
 
       // Top bar in mock mode displays DEV indicator
-      expect(find.text('DEV'), findsOneWidget);
+      expect(find.text('Demo'), findsOneWidget);
 
       // Sign out via top/sidebar operator chip menu -> Sign out action
       await tester.tap(find.byKey(const Key('operator_account_menu_button')));
@@ -169,17 +169,15 @@ void main() {
       // --- TAB 1: OVERVIEW SCREEN AUDIT ---
       expect(find.text('Campus overview'), findsOneWidget);
       // Top bar must NOT have DEV or MOCK pills
-      expect(find.text('DEV'), findsNothing);
+      expect(find.text('Demo'), findsNothing);
       expect(find.text('MOCK'), findsNothing);
       // Top bar demo controls sheet trigger must NOT be clickable
       expect(find.byKey(const Key('open_demo_controls_button')), findsNothing);
 
-      // Overview KPI tiles should display '—' and 'Awaiting backend connection'
-      expect(find.text('—'), findsAtLeastNWidgets(4));
-      expect(find.text('Awaiting backend connection'), findsAtLeastNWidgets(3));
-      // Parking lots card and recent activity card show clean empty states
       expect(find.text('Awaiting parking lot telemetry'), findsOneWidget);
-      expect(find.text('No recent gate activity'), findsOneWidget);
+      expect(find.text('Awaiting gate data'), findsOneWidget);
+      expect(find.text('Awaiting review data'), findsOneWidget);
+      expect(find.text('0 free'), findsNothing);
 
       // --- TAB 2: MONITORING -> LIVE GATES, REVIEWS, ACCESS LOGS, DEVICES AUDIT ---
       await tester.tap(find.byKey(const Key('nav_tab_monitoring')));
@@ -204,7 +202,8 @@ void main() {
       // Starts with empty queue
       expect(find.text('No pending guard reviews'), findsOneWidget);
       // NO version conflict test button
-      expect(find.byKey(const Key('simulate_stale_version_button')), findsNothing);
+      expect(
+          find.byKey(const Key('simulate_stale_version_button')), findsNothing);
       expect(find.text('Test version conflict'), findsNothing);
 
       // Subtab 2: Entries & Exits (Access Logs)
@@ -342,7 +341,8 @@ void main() {
 
       expect(find.text('Administrator access required'), findsNothing);
       expect(
-        find.text('Test Calling Endpoint as Guard (Verify HTTP 403 ACCESS_DENIED)'),
+        find.text(
+            'Test Calling Endpoint as Guard (Verify HTTP 403 ACCESS_DENIED)'),
         findsNothing,
       );
       expect(container.exists(adminRegistrationApiProvider), isFalse);

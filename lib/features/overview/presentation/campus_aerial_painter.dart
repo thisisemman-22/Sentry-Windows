@@ -1,356 +1,182 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-/// Normalized geometry of the stylized BatStateU Alangilan campus board.
-///
-/// All lot / building rectangles live inside [play] (the region of the map
-/// not covered by floating panels). Roads, ground and tree canopy extend to
-/// the full canvas so the map still reads as a continuous aerial view under
-/// the frosted panels — exactly like the reference's full-bleed imagery.
-class CampusMapLayout {
-  final Size size;
-  final Rect play;
+/// Plan coordinates follow the orientation of the annotated Alangilan aerial.
+const planCenters = <String, Offset>{
+  'B1': Offset(349, 185),
+  'B2': Offset(370, 328),
+  'B3': Offset(520, 414),
+  'B4': Offset(534, 510),
+  'B5': Offset(544, 582),
+};
 
-  const CampusMapLayout({required this.size, required this.play});
+const planNames = {
+  'B1': 'CET',
+  'B2': 'Gym',
+  'B3': 'CEAFA 1',
+  'B4': 'CEAFA 2',
+  'B5': 'Overflow'
+};
 
-  Rect _n(double x, double y, double w, double h) => Rect.fromLTWH(
-        play.left + x * play.width,
-        play.top + y * play.height,
-        w * play.width,
-        h * play.height,
-      );
-
-  Map<String, Rect> get lots => {
-        'B1': _n(0.03, 0.05, 0.17, 0.41),
-        'B3': _n(0.47, 0.05, 0.17, 0.41),
-        'B2': _n(0.79, 0.27, 0.20, 0.23),
-        'B4': _n(0.22, 0.65, 0.15, 0.31),
-        'B5': _n(0.56, 0.65, 0.22, 0.29),
-      };
-
-  List<(String, Rect)> get buildings => [
-        ('CEAFA', _n(0.225, 0.08, 0.215, 0.33)),
-        ('GYM · STEER HUB', _n(0.79, 0.03, 0.20, 0.19)),
-        ('CET', _n(0.02, 0.66, 0.17, 0.25)),
-        ('REGISTRAR', _n(0.82, 0.68, 0.17, 0.20)),
-      ];
-
-  double get roadWidth => (play.height * 0.05).clamp(16.0, 30.0);
-
-  /// Main east–west road (full canvas width).
-  Rect get mainRoad => Rect.fromCenter(
-        center: Offset(size.width / 2, play.top + play.height * 0.565),
-        width: size.width + 40,
-        height: roadWidth,
-      );
-
-  /// North–south service road between B3 and the Gym.
-  Rect get serviceRoad {
-    final x = play.left + play.width * 0.735;
-    return Rect.fromLTRB(x - roadWidth / 2, -20, x + roadWidth / 2, mainRoad.center.dy);
-  }
-
-  /// Gate road from the main road down to the main gate.
-  Rect get gateRoad {
-    final x = play.left + play.width * 0.45;
-    return Rect.fromLTRB(
-        x - roadWidth / 2, mainRoad.center.dy, x + roadWidth / 2, size.height + 20);
-  }
-
-  Offset get mainGate => Offset(gateRoad.center.dx, play.bottom - 6);
+class CampusPlanTransform {
+  final double scale;
+  final Offset origin;
+  CampusPlanTransform(Size size)
+      : scale = math.min(size.width / 690, size.height / 548),
+        origin = size.center(Offset.zero);
+  Offset project(Offset world) =>
+      origin + (world - const Offset(457, 345)) * scale;
 }
 
-/// Paints a calm, stylized aerial campus in SENTRY's palette: OLED asphalt
-/// and smoked roofs in dark mode, porcelain roads and soft sage canopy in
-/// light mode. Parking lots render painted bay stripes (the visual rhyme of
-/// the reference's vineyard rows).
 class CampusAerialPainter extends CustomPainter {
-  final CampusMapLayout layout;
-  final bool isDark;
-  final Color crimson;
-
-  CampusAerialPainter({
-    required this.layout,
-    required this.isDark,
-    required this.crimson,
-  });
-
-  Color get _ground => isDark ? const Color(0xFF07080A) : const Color(0xFFE7ECF0);
-  Color get _grass => isDark ? const Color(0xFF0D1410) : const Color(0xFFD9E4DA);
-  Color get _road => isDark ? const Color(0xFF17181D) : const Color(0xFFFBFCFD);
-  Color get _roadEdge => isDark ? const Color(0xFF22242B) : const Color(0xFFD2D9E1);
-  Color get _lane => isDark ? const Color(0xFF3A3D46) : const Color(0xFFC4CCD6);
-  Color get _asphalt => isDark ? const Color(0xFF111216) : const Color(0xFFD6DCE3);
-  Color get _stripe => isDark
-      ? Colors.white.withValues(alpha: 0.16)
-      : Colors.white.withValues(alpha: 0.95);
+  final bool dark;
+  const CampusAerialPainter({required this.dark});
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final full = Offset.zero & size;
-
-    // Ground with soft vignette.
-    canvas.drawRect(
-      full,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.2, -0.3),
-          radius: 1.2,
-          colors: isDark
-              ? [const Color(0xFF0C0E10), _ground]
-              : [const Color(0xFFF1F4F6), _ground],
-        ).createShader(full),
-    );
-
-    _paintGrass(canvas, size);
-    _paintTrees(canvas, size);
-    _paintRoads(canvas, size);
-    for (final e in layout.lots.entries) {
-      _paintLot(canvas, e.key, e.value);
+  void paint(Canvas c, Size size) {
+    final t = CampusPlanTransform(size);
+    final field = dark ? const Color(0xff182a2b) : const Color(0xffe5eadf);
+    final roof = dark ? const Color(0xff976d65) : const Color(0xffc58e7f);
+    final annex = dark ? const Color(0xff697d7a) : const Color(0xffb3beb2);
+    final pavement = dark ? const Color(0xff405151) : const Color(0xffe1ddd0);
+    final lane = dark ? const Color(0xff5e6a65) : const Color(0xfff8f5ea);
+    c.drawColor(field, BlendMode.src);
+    c.translate(t.origin.dx, t.origin.dy);
+    c.scale(t.scale);
+    c.translate(-457, -345);
+    Path outline(List<Offset> points) => Path()..addPolygon(points, true);
+    void road(List<Offset> points, double width) {
+      final path = Path()..addPolygon(points, false);
+      for (final edge in [true, false]) {
+        c.drawPath(
+            path,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeJoin = StrokeJoin.round
+              ..color = edge ? pavement : lane
+              ..strokeWidth = width + (edge ? 4 : 0));
+      }
     }
-    for (final b in layout.buildings) {
-      _paintBuilding(canvas, b.$1, b.$2);
-    }
-    _paintGate(canvas);
-  }
 
-  void _paintGrass(Canvas canvas, Size size) {
-    final paint = Paint()..color = _grass;
-    final p = layout.play;
-    final patches = <Rect>[
-      Rect.fromLTWH(-20, -20, p.left + p.width * 0.70, layout.mainRoad.top + 10),
-      Rect.fromLTWH(p.left + p.width * 0.76, -20, size.width, layout.mainRoad.top + 10),
-      Rect.fromLTWH(-20, layout.mainRoad.bottom + 6, layout.gateRoad.left + 6, size.height),
-      Rect.fromLTWH(layout.gateRoad.right + 6, layout.mainRoad.bottom + 6, size.width,
-          size.height),
-    ];
-    for (final r in patches) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(r.deflate(10), const Radius.circular(28)),
-        paint,
-      );
+    void building(List<Offset> corners, Color tint) {
+      final path = outline(corners);
+      final bounds = path.getBounds();
+      c.drawPath(path.shift(const Offset(3, 5)),
+          Paint()..color = Colors.black.withValues(alpha: .12));
+      c.drawPath(path, Paint()..color = tint);
+      c.save();
+      c.clipPath(path);
+      for (double x = bounds.left - 30; x < bounds.right + 32; x += 6) {
+        c.drawLine(
+            Offset(x, bounds.top),
+            Offset(x + 11, bounds.bottom),
+            Paint()
+              ..color = Colors.black.withValues(alpha: .055)
+              ..strokeWidth = 1);
+      }
+      final ridge = Path()
+        ..moveTo(bounds.left, bounds.center.dy)
+        ..lineTo(bounds.right, bounds.center.dy - 4)
+        ..lineTo(bounds.right, bounds.bottom)
+        ..lineTo(bounds.left, bounds.bottom)
+        ..close();
+      c.drawPath(ridge, Paint()..color = Colors.black.withValues(alpha: .075));
+      c.restore();
+      c.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1
+            ..color = tint.withValues(alpha: .9));
     }
-  }
 
-  void _paintTrees(Canvas canvas, Size size) {
-    final rnd = math.Random(11);
-    final p = layout.play;
-    final clusters = <Offset>[
-      Offset(p.left + p.width * 0.67, p.top + p.height * 0.10),
-      Offset(p.left + p.width * 0.68, p.top + p.height * 0.33),
-      Offset(p.left + p.width * 0.205, p.top + p.height * 0.47),
-      Offset(p.left + p.width * 0.50, p.top + p.height * 0.80),
-      Offset(p.left + p.width * 0.40, p.top + p.height * 0.92),
-      Offset(p.left + p.width * 0.83, p.top + p.height * 0.94),
-      Offset(p.left + p.width * 0.08, p.top + p.height * 0.96),
-      // Canopy beyond the play area (visible through the frosted panels).
-      Offset(size.width * 0.92, size.height * 0.12),
-      Offset(size.width * 0.88, size.height * 0.48),
-      Offset(size.width * 0.95, size.height * 0.82),
-      Offset(size.width * 0.20, size.height * 0.94),
-      Offset(size.width * 0.60, size.height * 0.97),
-      Offset(size.width * 0.04, size.height * 0.08),
-    ];
-    final unit = (p.shortestSide * 0.045).clamp(9.0, 22.0);
-    for (final c in clusters) {
-      final count = 5 + rnd.nextInt(5);
+    List<Offset> points(List<double> coords) => [
+          for (int i = 0; i < coords.length; i += 2)
+            Offset(coords[i], coords[i + 1])
+        ];
+    final forest = dark ? const Color(0xff31534b) : const Color(0xffadc4a6);
+    void grove(double x, double y, int count, double sx, double sy, int seed) {
+      final rng = math.Random(seed);
       for (var i = 0; i < count; i++) {
-        final o = c +
-            Offset((rnd.nextDouble() - 0.5) * unit * 5,
-                (rnd.nextDouble() - 0.5) * unit * 3.4);
-        final r = unit * (0.65 + rnd.nextDouble() * 0.75);
-        // Canopy shadow.
-        canvas.drawCircle(
-          o + Offset(r * 0.35, r * 0.45),
-          r,
-          Paint()
-            ..color = Colors.black.withValues(alpha: isDark ? 0.55 : 0.10)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-        );
-        final rect = Rect.fromCircle(center: o, radius: r);
-        canvas.drawCircle(
-          o,
-          r,
-          Paint()
-            ..shader = RadialGradient(
-              center: const Alignment(-0.35, -0.4),
-              colors: isDark
-                  ? [const Color(0xFF233629), const Color(0xFF111C15)]
-                  : [const Color(0xFFD3E2D2), const Color(0xFFAFC7B1)],
-            ).createShader(rect),
-        );
-      }
-    }
-  }
-
-  void _paintRoads(Canvas canvas, Size size) {
-    for (final r in [layout.mainRoad, layout.serviceRoad, layout.gateRoad]) {
-      final rr = RRect.fromRectAndRadius(r, Radius.circular(layout.roadWidth / 2));
-      canvas.drawRRect(rr.inflate(2), Paint()..color = _roadEdge);
-      canvas.drawRRect(rr, Paint()..color = _road);
-    }
-    // Rounded junction fillets.
-    final j1 = Offset(layout.serviceRoad.center.dx, layout.mainRoad.center.dy);
-    final j2 = Offset(layout.gateRoad.center.dx, layout.mainRoad.center.dy);
-    for (final j in [j1, j2]) {
-      canvas.drawCircle(j, layout.roadWidth * 0.9, Paint()..color = _road);
-    }
-
-    // Dashed center lanes.
-    final lane = Paint()
-      ..color = _lane
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round;
-    void dashed(Offset a, Offset b) {
-      final total = (b - a).distance;
-      final dir = (b - a) / total;
-      for (double d = 0; d < total; d += 18) {
-        canvas.drawLine(a + dir * d, a + dir * math.min(d + 9, total), lane);
+        final pt = Offset(x + rng.nextDouble() * sx, y + rng.nextDouble() * sy);
+        final r = 4 + rng.nextDouble() * 8;
+        c.drawCircle(pt + const Offset(1.5, 2), r,
+            Paint()..color = Colors.black.withValues(alpha: .08));
+        c.drawCircle(
+            pt,
+            r,
+            Paint()
+              ..color = Color.lerp(forest, field, rng.nextDouble() * .48)!);
       }
     }
 
-    final m = layout.mainRoad;
-    dashed(Offset(m.left, m.center.dy), Offset(m.right, m.center.dy));
-    final s = layout.serviceRoad;
-    dashed(Offset(s.center.dx, s.top), Offset(s.center.dx, m.top - 4));
-    final g = layout.gateRoad;
-    dashed(Offset(g.center.dx, m.bottom + 4), Offset(g.center.dx, g.bottom));
-  }
-
-  void _paintLot(Canvas canvas, String code, Rect r) {
-    final rr = RRect.fromRectAndRadius(r, const Radius.circular(14));
-    canvas.drawRRect(
-      rr.shift(const Offset(0, 6)),
-      Paint()
-        ..color = Colors.black.withValues(alpha: isDark ? 0.6 : 0.10)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
-    );
-    canvas.drawRRect(rr, Paint()..color = _asphalt);
-    canvas.save();
-    canvas.clipRRect(rr);
-
-    final inner = r.deflate(9);
-    final stripe = Paint()
-      ..color = _stripe
-      ..strokeWidth = 1.3;
-    final pending = code == 'B4';
-    if (!pending) {
-      final tall = inner.height > inner.width * 0.9;
-      if (tall) {
-        // Two banks of bays with a driving aisle in between.
-        final aisle = inner.height * 0.16;
-        final bankH = (inner.height - aisle) / 2;
-        for (final top in [inner.top, inner.top + bankH + aisle]) {
-          for (double x = inner.left; x <= inner.right + 0.1; x += 11) {
-            canvas.drawLine(Offset(x, top), Offset(x, top + bankH), stripe);
-          }
-        }
-      } else {
-        final aisle = inner.width * 0.12;
-        final bankW = (inner.width - aisle) / 2;
-        for (final left in [inner.left, inner.left + bankW + aisle]) {
-          for (double y = inner.top; y <= inner.bottom + 0.1; y += 10) {
-            canvas.drawLine(Offset(left, y), Offset(left + bankW, y), stripe);
-          }
-        }
-      }
-      if (code == 'B2') {
-        // Violet motorcycle strip along the top edge.
-        final moto = Rect.fromLTWH(inner.left, inner.top, inner.width, 7);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(moto, const Radius.circular(3)),
-          Paint()..color = const Color(0xFF7C3AED).withValues(alpha: 0.55),
-        );
-      }
-    } else {
-      // Schematic pending: dashed survey outline.
-      final dash = Paint()
-        ..color = _stripe
-        ..strokeWidth = 1.3
-        ..style = PaintingStyle.stroke;
-      final path = Path()
-        ..addRRect(RRect.fromRectAndRadius(inner, const Radius.circular(8)));
-      for (final metric in path.computeMetrics()) {
-        for (double d = 0; d < metric.length; d += 12) {
-          canvas.drawPath(metric.extractPath(d, math.min(d + 6, metric.length)), dash);
-        }
+    // Main approach, service roads and the eastern road bordering CEAFA.
+    road(points([-520, 140, 202, 108, 445, 84, 690, 69, 1320, 48]), 20);
+    road(points([214, 112, 225, 267, 246, 357, 259, 480, 280, 617]), 13);
+    road(points([455, 84, 455, 262, 465, 378, 472, 477, 507, 572, 623, 621]),
+        13);
+    road(points([703, -220, 688, 120, 688, 258, 716, 387, 755, 609, 786, 910]),
+        18);
+    road(points([-450, 359, 229, 292, 456, 266, 685, 252, 1140, 195]), 13);
+    road(points([198, 510, 365, 493, 467, 477, 568, 459]), 10);
+    road(points([725, 543, 860, 525, 1340, 471]), 13);
+    grove(105, 111, 80, 142, 143, 2);
+    grove(260, 239, 49, 177, 36, 3);
+    grove(510, 91, 64, 160, 66, 4);
+    grove(695, 300, 112, 110, 239, 5);
+    grove(86, 487, 70, 253, 70, 6);
+    grove(468, 475, 18, 40, 63, 7);
+    // The L-shaped CET building, gym roof and CEAFA wings follow the reference.
+    building(
+        points([274, 117, 398, 106, 405, 140, 319, 151, 329, 247, 293, 252]),
+        roof);
+    building(points([330, 157, 383, 152, 389, 225, 338, 232]), annex);
+    building(points([409, 111, 440, 109, 447, 243, 420, 246]), annex);
+    building(points([264, 309, 361, 300, 369, 359, 271, 367]), roof);
+    building(points([283, 376, 446, 358, 458, 468, 297, 483]), roof);
+    building(points([368, 488, 398, 485, 406, 580, 377, 583]), roof);
+    building(
+        points([550, 365, 711, 348, 720, 385, 583, 402, 588, 458, 560, 461]),
+        roof);
+    building(
+        points([555, 461, 690, 447, 696, 475, 586, 492, 589, 509, 560, 511]),
+        roof);
+    building(points([561, 505, 711, 491, 719, 527, 569, 545]), roof);
+    building(points([672, 379, 703, 375, 718, 493, 684, 496]), roof);
+    building(points([469, 124, 533, 119, 543, 201, 473, 208]), annex);
+    building(points([564, 107, 632, 100, 636, 150, 570, 158]), annex);
+    building(points([488, 248, 554, 242, 562, 280, 493, 289]), annex);
+    building(points([588, 191, 641, 184, 653, 243, 597, 248]), annex);
+    for (final group in [
+      (66.0, 170.0),
+      (772.0, 192.0),
+      (819.0, 412.0),
+      (580.0, 14.0)
+    ]) {
+      for (var i = 0; i < 5; i++) {
+        final x = group.$1 + i * 32.0, y = group.$2 - i * 3;
+        building(points([x, y, x + 25, y - 3, x + 30, y + 33, x + 4, y + 37]),
+            annex);
       }
     }
-    canvas.restore();
-  }
-
-  void _paintBuilding(Canvas canvas, String label, Rect r) {
-    final rr = RRect.fromRectAndRadius(r, const Radius.circular(12));
-    canvas.drawRRect(
-      rr.shift(const Offset(8, 12)),
-      Paint()
-        ..color = Colors.black.withValues(alpha: isDark ? 0.75 : 0.16)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
-    );
-    canvas.drawRRect(
-      rr,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? [const Color(0xFF24252C), const Color(0xFF15161A)]
-              : [Colors.white, const Color(0xFFEFF2F6)],
-        ).createShader(r),
-    );
-    canvas.drawRRect(
-      rr.deflate(0.5),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = isDark
-            ? Colors.white.withValues(alpha: 0.06)
-            : const Color(0xFF0F172A).withValues(alpha: 0.06),
-    );
-    // Rooftop units.
-    final unitPaint = Paint()
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.05)
-          : const Color(0xFF0F172A).withValues(alpha: 0.05);
-    final u = (r.shortestSide * 0.16).clamp(6.0, 16.0);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          Rect.fromLTWH(r.right - u * 2.6, r.top + u * 0.8, u * 1.7, u), const Radius.circular(3)),
-      unitPaint,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          Rect.fromLTWH(r.right - u * 2.6, r.top + u * 2.2, u * 1.7, u), const Radius.circular(3)),
-      unitPaint,
-    );
-
-    final tp = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: TextStyle(
-          fontFamily: 'AtkinsonHyperlegibleNext',
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.2,
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.38)
-              : const Color(0xFF475569).withValues(alpha: 0.75),
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-      ellipsis: '…',
-    )..layout(maxWidth: math.max(10, r.width - 20));
-    tp.paint(canvas, Offset(r.left + 10, r.bottom - tp.height - 9));
-  }
-
-  void _paintGate(Canvas canvas) {
-    final g = layout.mainGate;
-    canvas.drawCircle(g, 9, Paint()..color = crimson.withValues(alpha: 0.22));
-    canvas.drawCircle(g, 4.5, Paint()..color = crimson);
+    // Light dotted paper texture is fixed to the plan at any window size.
+    final dot = Paint()
+      ..color = (dark ? Colors.white : Colors.black).withValues(alpha: .065);
+    final visible = Rect.fromCenter(
+        center: const Offset(457, 345),
+        width: size.width / t.scale,
+        height: size.height / t.scale);
+    for (double x = (visible.left / 10).floor() * 10;
+        x < visible.right;
+        x += 10) {
+      for (double y = (visible.top / 10).floor() * 10;
+          y < visible.bottom;
+          y += 10) {
+        c.drawCircle(Offset(x, y), .55, dot);
+      }
+    }
   }
 
   @override
-  bool shouldRepaint(covariant CampusAerialPainter old) =>
-      old.isDark != isDark || old.layout.size != layout.size || old.layout.play != layout.play;
+  bool shouldRepaint(CampusAerialPainter old) => old.dark != dark;
 }

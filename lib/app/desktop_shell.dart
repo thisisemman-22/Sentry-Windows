@@ -247,8 +247,17 @@ class _Sidebar extends ConsumerWidget {
     required this.onToggleTheme,
   });
 
+  static final ThemeData _railTheme = SentryTheme.dark();
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) => KeyedSubtree(
+        key: floating ? const Key('floating_sidebar_rail') : null,
+        child: Theme(
+            data: _railTheme,
+            child: Builder(builder: (ctx) => _buildRail(ctx, ref))),
+      );
+
+  Widget _buildRail(BuildContext context, WidgetRef ref) {
     final p = SentryPalette.of(context);
     final authState = ref.watch(authControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
@@ -261,11 +270,12 @@ class _Sidebar extends ConsumerWidget {
         .watch(sentryScenarioProvider.select((s) => s.computeDashboardKpis()));
     final overdueGuestCount = ref.watch(desktopOpsControllerProvider.select(
         (o) => o.guestVisitRequests.where((g) => g.isOverdue()).length));
-    final width = collapsed ? 76.0 : 236.0;
-    final railColor = floating && p.isDark ? const Color(0xEB121215) : p.card;
+    final width = collapsed ? 72.0 : 212.0;
+    final railColor = themeMode == ThemeMode.dark
+        ? const Color(0xff151518)
+        : const Color(0xff292a2d);
 
     return AnimatedContainer(
-      key: floating ? const Key('floating_sidebar_rail') : null,
       duration: SentryMotion.of(context, SentryMotion.medium),
       curve: SentryMotion.emphasized,
       margin: EdgeInsets.zero,
@@ -288,31 +298,19 @@ class _Sidebar extends ConsumerWidget {
                 padding: EdgeInsets.fromLTRB(collapsed ? 24 : 20, 20, 14, 18),
                 child: Row(
                   children: [
-                    const SentryInteractiveLogo(size: 32),
+                    const SentryInteractiveLogo.inverted(size: 34),
                     if (!collapsed) ...[
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text.rich(
-                              TextSpan(
-                                children: const [
-                                  TextSpan(text: 'SENT'),
-                                  TextSpan(
-                                    text: 'RY',
-                                    style:
-                                        TextStyle(color: SentryColors.crimson),
-                                  ),
-                                ],
+                            Text('SENTRY',
                                 style: SentryTheme.display(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: p.text,
-                                  letterSpacing: 1.2,
-                                ),
-                              ),
-                            ),
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    letterSpacing: .8)),
                             const SizedBox(height: 2),
                             Text(
                               'Alangilan campus',
@@ -555,7 +553,7 @@ class _NavSectionLabel extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 16, 8, 8),
+      padding: const EdgeInsets.fromLTRB(14, 18, 8, 7),
       child: Text(
         label,
         maxLines: 1,
@@ -728,9 +726,7 @@ class _NavItemState extends State<_NavItem> {
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
     final sel = widget.selected;
-    final activeCrimson =
-        p.isDark ? SentryColors.crimsonDarkAccent : SentryColors.crimson;
-    final iconColor = sel ? activeCrimson : (_hover ? p.text : p.slate);
+    final iconColor = sel ? Colors.white : (_hover ? p.text : p.slate);
     final textColor = sel ? p.text : (_hover ? p.text : p.slate);
     final shortcut = 'Ctrl+${widget.shortcutNumber}';
     final t = ToneColors.of(context, widget.badgeTone);
@@ -783,8 +779,7 @@ class _NavItemState extends State<_NavItem> {
                   EdgeInsets.symmetric(horizontal: widget.collapsed ? 0 : 12),
               decoration: BoxDecoration(
                 color: sel
-                    ? SentryColors.crimson
-                        .withValues(alpha: p.isDark ? 0.18 : 0.10)
+                    ? const Color(0xff483138)
                     : (_hover ? p.subtle : Colors.transparent),
                 borderRadius: BorderRadius.circular(11),
               ),
@@ -818,7 +813,7 @@ class _NavItemState extends State<_NavItem> {
                           width: 3,
                           height: sel ? 18 : 0,
                           decoration: BoxDecoration(
-                            color: activeCrimson,
+                            color: const Color(0xffedafb8),
                             borderRadius: BorderRadius.circular(99),
                           ),
                         ),
@@ -1126,6 +1121,7 @@ class _TopBar extends ConsumerWidget {
           Flexible(
             child: _ConnectionStatus(
               wsState: ws,
+              simulated: config.isMock,
               isMobile: isMobile,
               onResync: () => ref
                   .read(sentryScenarioProvider.notifier)
@@ -1187,7 +1183,7 @@ class _TopBar extends ConsumerWidget {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        'DEV',
+                        'Demo',
                         style: SentryTheme.mono(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -1244,11 +1240,13 @@ class _TopBar extends ConsumerWidget {
 
 class _ConnectionStatus extends StatelessWidget {
   final WsStreamState wsState;
+  final bool simulated;
   final VoidCallback onResync;
   final bool isMobile;
 
   const _ConnectionStatus({
     required this.wsState,
+    required this.simulated,
     required this.onResync,
     this.isMobile = false,
   });
@@ -1275,7 +1273,7 @@ class _ConnectionStatus extends StatelessWidget {
             ? p.warnText
             : p.errText;
     final label = isConnected
-        ? 'Live'
+        ? (simulated ? 'Simulation' : 'Live')
         : isReconnecting
             ? 'Connecting'
             : 'Polling';

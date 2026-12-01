@@ -1,729 +1,513 @@
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../app/desktop_shell.dart';
 import '../../../app/providers.dart';
+import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
-import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
-import '../../../shared/models/attempt_models.dart';
+import '../state/campus_feeds.dart';
 import '../../../shared/models/parking_models.dart';
-import '../../../shared/models/spec_2026_models.dart';
 import '../../access_logs/presentation/report_export_dialog.dart';
+import 'campus_aerial_painter.dart';
 import 'campus_tactical_map.dart';
 import 'overview_charts.dart';
-import 'spatial_glass.dart';
 
-/// Campus totals, lot availability, and operational activity for administrators.
+enum _Lens { parking, activity, reviews, health }
+
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SentryPalette.of(context);
-    final sysState = ref.watch(sentryScenarioProvider);
-    final opsState = ref.watch(desktopOpsControllerProvider);
-    final config = ref.watch(appConfigProvider);
-    final isAdmin =
-        ref.watch(authControllerProvider.select((s) => s.role.isAdmin));
-    final kpis = sysState.computeDashboardKpis();
-    final lotSummaries = sysState.computeLotSummaries();
-    final hasLiveSnapshot = !config.isReal ||
-        sysState.spaces.isNotEmpty ||
-        sysState.visits.isNotEmpty ||
-        sysState.devices.isNotEmpty;
-    final awaitingLotTelemetry = config.isReal && sysState.spaces.isEmpty;
-    final activeAttempt = _pickFocusAttempt(sysState.activeLaneAttempts.values);
-    final metrics = [
-      (
-        'Confirmed inside',
-        hasLiveSnapshot ? kpis.activeVisitsCount : null,
-        DesktopNavTab.monitoring,
-        2
-      ),
-      (
-        'Available bays',
-        !awaitingLotTelemetry ? kpis.trulyAvailableSpaces : null,
-        DesktopNavTab.parking,
-        0
-      ),
-      (
-        'Active gate lanes',
-        hasLiveSnapshot ? sysState.activeLaneAttempts.length : null,
-        DesktopNavTab.monitoring,
-        0
-      ),
-      (
-        'Pending reviews',
-        hasLiveSnapshot ? kpis.pendingGuardReviewsCount : null,
-        DesktopNavTab.monitoring,
-        1
-      ),
-    ];
-    void openMonitoring(int tab) {
-      ref.read(monitoringSubTabProvider.notifier).state = tab;
-      ref.read(selectedDesktopTabProvider.notifier).state =
-          DesktopNavTab.monitoring;
+    final parking = ref.watch(campusBaysProvider);
+    final gates = ref.watch(campusGateEventsProvider);
+    final queue = ref.watch(campusReviewsProvider);
+    final mock = ref.watch(appConfigProvider).isMock;
+    final lots = campusLotSummaries(parking.valueOrNull ?? []);
+    final health =
+        ref.watch(desktopOpsControllerProvider.select((s) => s.systemHealth));
+    final parkingReady = parking.valueOrNull != null;
+    final failures =
+        health.deadLetters.where((d) => d.status == 'failed').length;
+    final reviews = queue.valueOrNull?.total;
+    final latest = gates.valueOrNull?.firstOrNull;
+    final degraded = parking.hasError || gates.hasError || queue.hasError;
+    void inspect(_Lens lens, {String? lot}) {
+      final title = lot != null
+          ? '$lot · ${planNames[lot]}'
+          : switch (lens) {
+              _Lens.parking => 'Parking capacity',
+              _Lens.activity => 'Gate activity',
+              _Lens.reviews => 'Pending reviews',
+              _Lens.health => 'System health',
+            };
+      showDetailsSheet<void>(context,
+          title: title, builder: (_) => _Inspector(lens: lens, lot: lot));
     }
 
-    final map = ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: ColoredBox(
-        color: p.lotGround,
-        child: SizedBox(
-            height: 370,
-            child: CampusTacticalMap(
-              lotSummaries: lotSummaries,
-              allSpaces: sysState.spaces,
-              awaitingTelemetry: awaitingLotTelemetry,
-              layerPillsTop: 12,
-              playInsets: const EdgeInsets.fromLTRB(16, 62, 16, 20),
-              onInspectLotDetails: (lot) => _showLotDetails(context, ref, lot),
-              onOpenLotBlueprint: (lot) {
-                ref.read(selectedParkingLotProvider.notifier).state = lot;
-                ref.read(selectedDesktopTabProvider.notifier).state =
-                    DesktopNavTab.parking;
-              },
-            )),
-      ),
-    );
-    return ScreenScaffold(children: [
-      PageIntro(title: 'Campus overview', actions: [
+    final header =
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      Expanded(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Campus overview',
+            style: SentryTheme.display(
+                fontSize: 32,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -1.1,
+                color: p.text)),
+        Text(
+            degraded
+                ? 'Some campus feeds are unavailable'
+                : DateFormat('EEEE, d MMMM yyyy')
+                    .format(ManilaTime.toManila(DateTime.now())),
+            style: TextStyle(
+                color: degraded ? p.warnText : p.slate, fontSize: 14)),
+      ])),
+      if (!mock)
         IconButton(
-            key: const Key('overview_floating_search_bar'),
-            tooltip: 'Search workspace',
-            icon: const Icon(Icons.search),
-            onPressed: () => showCommandPalette(context, ref)),
-        if (config.isReal)
-          IconButton(
-              key: const Key('overview_retry_button'),
-              tooltip: 'Refresh dashboard',
-              icon: const Icon(Icons.refresh),
-              onPressed: () => ref
-                  .read(sentryScenarioProvider.notifier)
-                  .refreshRealSnapshot()),
-        const ExportReportMenuButton(
-            buttonKey: Key('overview_export_report_button'),
-            defaultScope: ReportExportScope.parkingUtilization),
-      ]),
-      if (config.isReal && sysState.lastRealApiError != null)
-        const Callout(
-            tone: PillTone.warn,
-            icon: Icons.cloud_off_outlined,
-            title: 'Connection interrupted',
-            message: 'Refresh to reconnect to campus operations.'),
-      const SizedBox(height: 20),
-      LayoutBuilder(builder: (context, bounds) {
-        final columns = bounds.maxWidth < 680 ? 2 : 4;
-        return Material(
-            color: p.card,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: p.line)),
-            clipBehavior: Clip.antiAlias,
-            child: Wrap(children: [
-              for (final (label, value, target, tab) in metrics)
-                SizedBox(
-                    width: bounds.maxWidth / columns,
-                    child: InkWell(
-                      onTap: () {
-                        if (target == DesktopNavTab.monitoring) {
-                          openMonitoring(tab);
-                        } else {
-                          ref.read(selectedDesktopTabProvider.notifier).state =
-                              target;
-                        }
-                      },
-                      child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 14),
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(label,
-                                    style: TextStyle(
-                                        color: p.slate,
-                                        fontWeight: FontWeight.w600)),
-                                const SizedBox(height: 4),
-                                Text(value?.toString() ?? '—',
-                                    style: SentryTheme.display(
-                                            fontSize: 32,
-                                            fontWeight: FontWeight.w700,
-                                            color: p.text)
-                                        .copyWith(fontFeatures: const [
-                                      FontFeature.tabularFigures()
-                                    ])),
-                                if (value == null)
-                                  Text('Awaiting backend connection',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall),
-                              ])),
-                    )),
-            ]));
-      }),
-      const SizedBox(height: 24),
-      const SectionHeader(title: 'Campus capacity'),
-      const SizedBox(height: 12),
-      map,
-      const SizedBox(height: 16),
-      _DashboardPair(
-        first: CampusMixDonutCard(
-            lotSummaries: lotSummaries,
-            spaces: sysState.spaces,
-            hasLiveSnapshot:
-                !awaitingLotTelemetry && sysState.spaces.isNotEmpty,
-            onOpenParking: () => ref
-                .read(selectedDesktopTabProvider.notifier)
-                .state = DesktopNavTab.parking),
-        second: GateActivityBarChartCard(
-            visits: sysState.visits,
-            attemptHistory: sysState.attemptHistory,
-            hasLiveSnapshot: hasLiveSnapshot,
-            onExpand: () => openMonitoring(2)),
-      ),
-      const SizedBox(height: 16),
-      _DashboardPair(
-        first: _ActiveGateEncounterCard(
-            attempt: activeAttempt,
-            hasLiveSnapshot: hasLiveSnapshot,
-            onJumpToGate: (lane) {
-              if (lane != null) {
-                ref.read(focusedLaneProvider.notifier).state = lane;
-              }
-              openMonitoring(0);
-            }),
-        second: _SystemHealthGlassCard(
-            health: opsState.systemHealth,
-            onlineDevices: kpis.onlineDevicesCount,
-            totalDevices: kpis.totalDevicesCount,
-            hasLiveSnapshot: hasLiveSnapshot,
-            canRetryDeadLetters: isAdmin,
-            onRetryDeadLetter: (id) async {
-              final actor = ref.read(authControllerProvider).profile;
-              if (actor != null) {
-                await ref
-                    .read(desktopOpsControllerProvider.notifier)
-                    .retryDeadLetter(id, actor: actor);
-              }
-            }),
-      ),
-      const SizedBox(height: 16),
-      _RecentActivityGlassCard(
-          events: sysState.recentActivityFeed,
-          onlineDevices: kpis.onlineDevicesCount,
-          totalDevices: kpis.totalDevicesCount,
-          onViewAll: () => openMonitoring(2),
-          onInspectDevices: () => openMonitoring(3)),
+            key: const Key('overview_retry_button'),
+            tooltip: 'Refresh campus data',
+            onPressed: () {
+              ref.read(campusOverviewRevisionProvider.notifier).state++;
+              ref
+                  .read(desktopOpsControllerProvider.notifier)
+                  .refreshRealOpsSnapshot();
+            },
+            icon: const Icon(Icons.refresh_rounded)),
+      const ExportReportMenuButton(
+          buttonKey: Key('overview_export_report_button'),
+          defaultScope: ReportExportScope.parkingUtilization),
     ]);
-  }
-
-  static AttemptDto? _pickFocusAttempt(Iterable<AttemptDto> attempts) {
-    if (attempts.isEmpty) return null;
-    for (final a in attempts) {
-      if (a.state == 'guard_review_required') return a;
-    }
-    for (final a in attempts) {
-      if (a.state == 'authorization_allowed') return a;
-    }
-    return attempts.first;
-  }
-
-  static void _showLotDetails(
-    BuildContext context,
-    WidgetRef ref,
-    LotSummaryDto lot,
-  ) {
-    showDetailsSheet<void>(
-      context,
-      frosted: true,
-      title: 'Lot ${lot.lotCode} · ${lot.lotName}',
-      subtitle: 'Near ${lot.nearestLandmark} · ${lot.totalSpaces} bays total',
-      builder: (ctx) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (lot.conflictCount > 0) ...[
-              Callout(
-                tone: PillTone.err,
-                icon: Icons.report_problem_outlined,
-                title: '${lot.conflictCount} occupancy conflict detected',
-                message: 'Camera occupancy disagrees with backend assignment. '
-                    'Check the Parking map to resolve.',
-              ),
-              const SizedBox(height: 16),
-            ],
-            const SectionHeader(
-              title: 'Overhead camera reading',
-              subtitle: 'What the lot camera physically sees right now.',
-            ),
-            const SizedBox(height: 10),
-            KeyValueRow(
-              label: 'Empty bays',
-              value: '${lot.physicalAvailable}',
-              mono: true,
-              trailing: const StatusPill(label: 'Empty', tone: PillTone.ok),
-            ),
-            KeyValueRow(
-              label: 'Occupied bays',
-              value: '${lot.physicalOccupied}',
-              mono: true,
-              trailing:
-                  const StatusPill(label: 'Occupied', tone: PillTone.crimson),
-            ),
-            KeyValueRow(
-              label: 'Unknown / stale',
-              value: '${lot.physicalUnknownOrStale}',
-              mono: true,
-              trailing:
-                  const StatusPill(label: 'Unknown', tone: PillTone.neutral),
-            ),
-            const SizedBox(height: 20),
-            const SectionHeader(
-              title: 'Backend reservation state',
-              subtitle: 'Holds and confirmed visits managed by FastAPI.',
-            ),
-            const SizedBox(height: 10),
-            KeyValueRow(
-              label: 'Open (unassigned)',
-              value: '${lot.allocationUnassigned}',
-              mono: true,
-              trailing: const StatusPill(label: 'Open', tone: PillTone.ok),
-            ),
-            KeyValueRow(
-              label: 'Held at gate (30s)',
-              value: '${lot.allocationHeld}',
-              mono: true,
-              trailing: const StatusPill(label: 'Held', tone: PillTone.warn),
-            ),
-            KeyValueRow(
-              label: 'Assigned to visit',
-              value: '${lot.allocationAssigned}',
-              mono: true,
-              trailing:
-                  const StatusPill(label: 'Assigned', tone: PillTone.crimson),
-            ),
-          ],
-        );
-      },
-      actionsBuilder: (ctx) => [
-        FilledButton.icon(
-          onPressed: () {
-            Navigator.of(ctx).maybePop();
-            ref.read(selectedParkingLotProvider.notifier).state = lot.lotCode;
-            ref.read(selectedDesktopTabProvider.notifier).state =
-                DesktopNavTab.parking;
-          },
-          icon: const Icon(Icons.map_outlined, size: 18),
-          label: const Text('Open in Parking map'),
-        ),
-      ],
-    );
-  }
-}
-
-class _DashboardPair extends StatelessWidget {
-  final Widget first;
-  final Widget second;
-  const _DashboardPair({required this.first, required this.second});
-  @override
-  Widget build(BuildContext context) =>
-      LayoutBuilder(builder: (context, bounds) {
-        if (bounds.maxWidth < 780) {
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [first, const SizedBox(height: 16), second]);
-        }
-        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: first),
-          const SizedBox(width: 16),
-          Expanded(child: second)
+    final map = CampusTacticalMap(
+        onInspect: (code) => inspect(_Lens.parking, lot: code));
+    final directory = _LotDirectory(
+        lots: lots,
+        ready: parkingReady,
+        onInspect: (code) => inspect(_Lens.parking, lot: code),
+        onSummary: () => inspect(_Lens.parking));
+    final signals = [
+      _Signal(
+          icon: Icons.swap_vert_rounded,
+          title: 'Gate activity',
+          value: latest != null
+              ? (latest.time == null
+                  ? 'Latest event received'
+                  : 'Latest at ${ManilaTime.formatTimeOnly(latest.time)}')
+              : gates.valueOrNull != null
+                  ? 'No recent activity'
+                  : 'Awaiting gate data',
+          onTap: () => inspect(_Lens.activity)),
+      _Signal(
+          icon: Icons.fact_check_outlined,
+          title: 'Review queue',
+          value: reviews != null
+              ? (reviews == 0 ? 'Queue clear' : '$reviews pending')
+              : 'Awaiting review data',
+          onTap: () => inspect(_Lens.reviews)),
+      _Signal(
+          key: const Key('dashboard_system_health_card'),
+          icon: Icons.sensors_rounded,
+          title: 'System health',
+          value: failures > 0
+              ? '$failures failed deliveries'
+              : switch (health.overallStatus) {
+                  'healthy' => 'Healthy',
+                  'degraded' => 'Degraded',
+                  _ => 'Awaiting telemetry'
+                },
+          onTap: () => inspect(_Lens.health)),
+    ];
+    return LayoutBuilder(builder: (context, b) {
+      final wide = b.maxWidth >= 780 &&
+          b.maxHeight >= 530 &&
+          MediaQuery.textScalerOf(context).scale(16) <= 20;
+      final pad = b.maxWidth > 1200 ? 30.0 : 20.0;
+      final signalBar = Material(
+          color: p.isDark ? const Color(0xff202124) : const Color(0xff292a2d),
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(14),
+          child: b.maxWidth >= 650
+              ? IntrinsicHeight(
+                  child: Row(children: [
+                  for (var i = 0; i < signals.length; i++) ...[
+                    if (i > 0)
+                      const VerticalDivider(
+                          color: Colors.white24,
+                          width: 1,
+                          indent: 16,
+                          endIndent: 16),
+                    Expanded(child: signals[i])
+                  ]
+                ]))
+              : Column(children: signals));
+      if (!wide) {
+        return ListView(padding: EdgeInsets.all(pad), children: [
+          header,
+          const SizedBox(height: 18),
+          SizedBox(height: 356, child: map),
+          const SizedBox(height: 18),
+          directory,
+          const SizedBox(height: 16),
+          signalBar
         ]);
-      });
+      }
+      return Padding(
+          padding: EdgeInsets.fromLTRB(pad, 18, pad, 18),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            header,
+            const SizedBox(height: 18),
+            Expanded(
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  Expanded(flex: 7, child: map),
+                  const SizedBox(width: 18),
+                  SizedBox(
+                      width: (b.maxWidth * .31).clamp(260.0, 394.0),
+                      child: directory),
+                ])),
+            const SizedBox(height: 16),
+            signalBar,
+          ]));
+    });
+  }
 }
 
-class _ActiveGateEncounterCard extends StatelessWidget {
-  final AttemptDto? attempt;
-  final bool hasLiveSnapshot;
-  final ValueChanged<String?> onJumpToGate;
-
-  const _ActiveGateEncounterCard({
-    required this.attempt,
-    required this.hasLiveSnapshot,
-    required this.onJumpToGate,
-  });
-
+class _Signal extends StatelessWidget {
+  final IconData icon;
+  final String title, value;
+  final VoidCallback onTap;
+  const _Signal(
+      {super.key,
+      required this.icon,
+      required this.title,
+      required this.value,
+      required this.onTap});
   @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final a = attempt;
-
-    if (a == null) {
-      return SpatialGlass(
-        radius: 24,
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: p.subtle,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.videocam_outlined, color: p.muted, size: 20),
-            ),
+  Widget build(BuildContext context) => InkWell(
+      onTap: onTap,
+      child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(children: [
+            Icon(icon, color: const Color(0xffe9e3e4), size: 22),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(title,
+                      style: const TextStyle(
+                          color: Color(0xffd3d3d7), fontSize: 12)),
+                  Text(value,
+                      style: SentryTheme.display(
+                          fontSize: 16,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600)),
+                ])),
+            const Icon(Icons.chevron_right, color: Colors.white70, size: 16),
+          ])));
+}
+
+class _LotDirectory extends StatelessWidget {
+  final List<LotSummaryDto> lots;
+  final bool ready;
+  final ValueChanged<String> onInspect;
+  final VoidCallback onSummary;
+  const _LotDirectory(
+      {required this.lots,
+      required this.ready,
+      required this.onInspect,
+      required this.onSummary});
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    final formal = lots.where((l) => !l.isOverflow);
+    final total = formal.fold(0, (sum, l) => sum + l.totalSpaces);
+    final free = formal.fold(0, (sum, l) => sum + l.trulyAvailableSpaces);
+    final unknown = formal.fold(0, (n, l) => n + l.physicalUnknownOrStale);
+    Widget lotRow(LotSummaryDto l) => InkWell(
+        key: Key('directory_${l.lotCode}'),
+        onTap: () => onInspect(l.lotCode),
+        child: Padding(
+            padding: EdgeInsets.zero,
+            child: Row(children: [
+              SizedBox(
+                  width: 32,
+                  child: Text(l.lotCode,
+                      style: SentryTheme.mono(
+                          fontSize: 13,
+                          color: p.muted,
+                          fontWeight: FontWeight.w600))),
+              Expanded(
+                  child: Text(planNames[l.lotCode] ?? l.lotName,
+                      style: TextStyle(
+                          color: p.text,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600))),
+              Text(
+                  l.isOverflow
+                      ? 'Aggregate'
+                      : !ready
+                          ? '—'
+                          : l.totalSpaces == 0
+                              ? 'Unmapped'
+                              : l.totalSpaces == l.physicalUnknownOrStale
+                                  ? 'Unknown'
+                                  : '${l.trulyAvailableSpaces} free',
+                  style: TextStyle(color: p.slate, fontSize: 13)),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right, size: 16, color: p.muted),
+            ])));
+    Widget content(bool bounded) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(children: [
+                Expanded(
+                    child: Text('Parking availability',
+                        style: SentryTheme.display(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            color: p.text))),
+                IconButton(
+                    tooltip: 'View capacity breakdown',
+                    onPressed: onSummary,
+                    icon: const Icon(Icons.pie_chart_outline_rounded, size: 18))
+              ]),
+              Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(ready && total > 0 ? '$free' : '—',
+                        style: SentryTheme.display(
+                            fontSize: 44,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                            letterSpacing: -2)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: Text(
+                            ready && total > 0
+                                ? 'of $total mapped bays free'
+                                : (ready
+                                    ? 'No mapped bays'
+                                    : 'Awaiting parking lot telemetry'),
+                            style: TextStyle(color: p.slate))),
+                  ]),
+              if (ready && total > 0) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: SizedBox(
+                        height: 7,
+                        child: Row(children: [
+                          if (free > 0)
+                            Expanded(
+                                flex: free,
+                                child: const ColoredBox(
+                                    color: Color(0xff4d826d),
+                                    child: SizedBox.expand())),
+                          if (total - free - unknown > 0)
+                            Expanded(
+                                flex: total - free - unknown,
+                                child: ColoredBox(
+                                    color: p.isDark
+                                        ? const Color(0xff9892a3)
+                                        : const Color(0xff99909c),
+                                    child: const SizedBox.expand())),
+                          if (unknown > 0)
+                            Expanded(
+                                flex: unknown,
+                                child: ColoredBox(
+                                    color: p.line,
+                                    child: const SizedBox.expand())),
+                        ]))),
+                const SizedBox(height: 6),
+                Text(
+                    '${total - free - unknown} unavailable   ·   $unknown unknown',
+                    style: TextStyle(color: p.slate, fontSize: 12)),
+              ],
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              for (final l in lots) ...[
+                if (bounded)
+                  Expanded(child: lotRow(l))
+                else
+                  SizedBox(height: 52, child: lotRow(l))
+              ],
+            ]);
+    return Material(
+        color: p.card,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: p.line)),
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(builder: (context, b) {
+          return Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+              child: content(b.hasBoundedHeight));
+        }));
+  }
+}
+
+class _Inspector extends ConsumerWidget {
+  final _Lens lens;
+  final String? lot;
+  const _Inspector({required this.lens, this.lot});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    switch (lens) {
+      case _Lens.parking:
+        final parking = ref.watch(campusBaysProvider);
+        final spaces = parking.valueOrNull ?? [];
+        final lots = campusLotSummaries(spaces);
+        if (lot != null) {
+          final summary = lots.firstWhere((l) => l.lotCode == lot);
+          if (summary.isOverflow) {
+            return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Active gate lane', style: panelTitleStyle(p, size: 16)),
-                  Text(
-                    hasLiveSnapshot
-                        ? 'No active gate encounters'
-                        : 'Awaiting live gate feed',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            GlassIconButton(
-              icon: Icons.north_east_rounded,
-              tooltip: 'Inspect gate lanes',
-              onPressed: () => onJumpToGate(null),
-              size: 34,
-            ),
-          ],
-        ),
-      );
-    }
-
-    return SentryCard(
-      semanticLabel: 'Inspect active gate lane',
-      onTap: () => onJumpToGate(a.laneId),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SectionHeader(
-            title: 'Gate encounter',
-            trailing: Icon(Icons.arrow_outward, size: 18, color: p.muted)),
-        const SizedBox(height: 12),
-        PlateBadge(plateText: a.plateText, rfidUid: a.rfidUid, isCompact: true),
-        const SizedBox(height: 8),
-        Text(
-            '${_humanLaneName(a.laneId)} · Verification stage ${a.currentStageNumber.clamp(1, 6)} of 6'),
-      ]),
-    );
-  }
-
-  static String _humanLaneName(String laneId) {
-    switch (laneId) {
-      case 'lane-car-in':
-        return 'North Car Entry';
-      case 'lane-car-out':
-        return 'North Car Exit';
-      case 'lane-moto-in':
-        return 'Motorcycle Entry';
-      case 'lane-moto-out':
-        return 'Motorcycle Exit';
-      default:
-        return laneId;
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Card C — Recent Gate Activity (Vinora "Recent Messages" clean 2-line list)
-// ---------------------------------------------------------------------------
-
-class _RecentActivityGlassCard extends StatelessWidget {
-  final List<String> events;
-  final int onlineDevices;
-  final int totalDevices;
-  final VoidCallback onViewAll;
-  final VoidCallback onInspectDevices;
-
-  const _RecentActivityGlassCard({
-    required this.events,
-    required this.onlineDevices,
-    required this.totalDevices,
-    required this.onViewAll,
-    required this.onInspectDevices,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final devicesHealthy = totalDevices > 0 && onlineDevices == totalDevices;
-
-    return SpatialGlass(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Recent gate activity',
-                  style: panelTitleStyle(p, size: 17),
-                ),
-              ),
-              if (totalDevices > 0)
-                GestureDetector(
-                  onTap: onInspectDevices,
-                  child: SoftChip(
-                    '$onlineDevices/$totalDevices online',
-                    tone: devicesHealthy ? SoftChipTone.ok : SoftChipTone.warn,
-                  ),
-                ),
-              const SizedBox(width: 4),
-              TextButton(
-                onPressed: onViewAll,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  minimumSize: const Size(0, 32),
-                ),
-                child: const Text('View all'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (events.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 10),
-              child: EmptyState(
-                icon: Icons.history_toggle_off_rounded,
-                title: 'No recent gate activity',
-                message:
-                    'Live gate passage and review events will appear here.',
-              ),
-            )
-          else
-            for (var i = 0; i < events.take(3).length; i++) ...[
-              if (i > 0) const SizedBox(height: 8),
-              _ReadableActivityTile(raw: events[i], palette: p),
-            ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ReadableActivityTile extends StatelessWidget {
-  final String raw;
-  final SentryPalette palette;
-  const _ReadableActivityTile({required this.raw, required this.palette});
-
-  @override
-  Widget build(BuildContext context) {
-    final parsed = _humanizeActivity(raw);
-    final (Color bg, Color fg, IconData icon) = switch (parsed.tone) {
-      SoftChipTone.ok => (palette.okTint, palette.ok, Icons.check_rounded),
-      SoftChipTone.warn => (
-          palette.warnTint,
-          palette.warnText,
-          Icons.visibility_outlined
-        ),
-      SoftChipTone.crimson => (
-          palette.errTint,
-          palette.errText,
-          Icons.warning_amber_rounded
-        ),
-      SoftChipTone.neutral => (
-          palette.subtle,
-          palette.slate,
-          Icons.sensors_rounded
-        ),
-    };
-
-    return GlassTile(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-            child: Icon(icon, size: 17, color: fg),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+                  const Text(
+                      'Overflow parking south of CEAFA. Its position on the plan is approximate.'),
+                  if ((parking.valueOrNull != null) && summary.totalSpaces > 0)
+                    KeyValueRow(
+                        label: 'Reported availability',
+                        value: '${summary.trulyAvailableSpaces}'),
+                ]);
+          }
+          if (!(parking.valueOrNull != null)) {
+            return const Text('Awaiting parking lot telemetry');
+          }
+          final bays = spaces.where((s) => s.lotCode == lot);
+          if (bays.isEmpty) {
+            return const Text('No bay records received for this lot.');
+          }
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  parsed.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: SentryTheme.sansFontFamily,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: palette.text,
-                  ),
-                ),
-                Text(
-                  parsed.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: SentryTheme.sansFontFamily,
-                    fontSize: 12,
-                    color: palette.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            'PHT',
-            style: SentryTheme.mono(fontSize: 10.5, color: palette.muted),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static ({String title, String subtitle, SoftChipTone tone}) _humanizeActivity(
-      String msg) {
-    final upper = msg.toUpperCase();
-    final parts = msg.split(':');
-    final source = parts.length > 1 ? parts.first.trim() : 'Gate event';
-    final detail = parts.length > 1 ? parts.sublist(1).join(':').trim() : msg;
-
-    final tone = (upper.contains('DENIED') ||
-            upper.contains('CONFLICT') ||
-            upper.contains('EXPIRED'))
-        ? SoftChipTone.crimson
-        : (upper.contains('CONFIRMED') || upper.contains('ALLOWED'))
-            ? SoftChipTone.ok
-            : SoftChipTone.warn;
-
-    String cleanSource = source
-        .replaceAll('GATE-NORTH/CAR-IN', 'North Car Entry')
-        .replaceAll('GATE-NORTH/MOTO-IN', 'Motorcycle Entry')
-        .replaceAll('GATE-NORTH/CAR-OUT', 'North Car Exit')
-        .replaceAll('LOT B1 OVERHEAD CAM', 'Lot B1 Camera');
-
-    return (
-      title: detail,
-      subtitle: cleanSource,
-      tone: tone,
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Card D — System Health & Failed Deliveries (Dead Letters)
-// ---------------------------------------------------------------------------
-
-class _SystemHealthGlassCard extends StatelessWidget {
-  final SystemHealthDto health;
-  final int onlineDevices;
-  final int totalDevices;
-  final bool hasLiveSnapshot;
-  final bool canRetryDeadLetters;
-  final Future<void> Function(String id) onRetryDeadLetter;
-
-  const _SystemHealthGlassCard({
-    required this.health,
-    required this.onlineDevices,
-    required this.totalDevices,
-    required this.hasLiveSnapshot,
-    required this.canRetryDeadLetters,
-    required this.onRetryDeadLetter,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final failedLetters =
-        health.deadLetters.where((d) => d.status == 'failed').toList();
-    final isHealthy =
-        health.overallStatus == 'healthy' && failedLetters.isEmpty;
-    final hasHealth = hasLiveSnapshot && health.overallStatus != 'unknown';
-
-    return SpatialGlass(
-      key: const Key('dashboard_system_health_card'),
-      radius: 22,
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+                KeyValueRow(
+                    label: 'Available to assign',
+                    value: '${summary.trulyAvailableSpaces}'),
+                KeyValueRow(
+                    label: 'Occupied', value: '${summary.physicalOccupied}'),
+                KeyValueRow(
+                    label: 'Unknown or stale',
+                    value: '${summary.physicalUnknownOrStale}'),
+                if (summary.conflictCount > 0)
+                  KeyValueRow(
+                      label: 'Occupancy conflicts',
+                      value: '${summary.conflictCount}'),
+                const Divider(height: 24),
+                ExpansionTile(
+                    key: Key('expand_bays_$lot'),
+                    title: Text('Bay details (${bays.length})'),
+                    children: [
+                      for (final bay in bays)
+                        KeyValueRow(
+                            label: bay.spaceCode,
+                            value: bay.isUnknownOrStale
+                                ? 'Unknown'
+                                : bay.isTrulyAvailableForAllocation
+                                    ? 'Available'
+                                    : bay.allocationStatus == 'held'
+                                        ? 'Held'
+                                        : bay.physicalStatus == 'occupied'
+                                            ? 'Occupied'
+                                            : 'Unavailable')
+                    ]),
+              ]);
+        }
+        return CampusMixDonutCard(
+            lotSummaries: lots,
+            spaces: spaces,
+            hasLiveSnapshot:
+                (parking.valueOrNull != null) && spaces.isNotEmpty);
+      case _Lens.activity:
+        final feed = ref.watch(campusGateEventsProvider);
+        final events = feed.valueOrNull;
+        if (events == null) {
+          return Text(feed.hasError
+              ? 'Gate history unavailable. Refresh the dashboard to retry.'
+              : 'Awaiting gate data');
+        }
+        if (events.isEmpty) {
+          return const Text('No recent gate activity');
+        }
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(
-                  'System health',
-                  style: panelTitleStyle(p, size: 16.5),
-                ),
-              ),
-              SoftChip(
-                !hasHealth
-                    ? 'Awaiting telemetry'
-                    : (isHealthy ? 'Healthy' : 'Degraded'),
-                tone: !hasHealth
-                    ? SoftChipTone.neutral
-                    : (isHealthy ? SoftChipTone.ok : SoftChipTone.warn),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            !hasHealth
-                ? 'Scheduler & cameras awaiting connection'
-                : 'Scheduler ${health.schedulerStatus == 'running' ? 'running' : 'degraded'} · $onlineDevices/$totalDevices cameras online',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: p.muted,
-                  fontSize: 12.5,
-                ),
-          ),
-          if (failedLetters.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const Key('inspect_failed_deliveries'),
-                  icon: const Icon(Icons.outbox_outlined),
-                  label: Text('Failed deliveries (${failedLetters.length})'),
-                  onPressed: () => showDetailsSheet<void>(context,
-                      title: 'Failed deliveries',
-                      builder: (ctx) => Consumer(builder: (ctx, ref, _) {
-                            final failures = ref
-                                .watch(desktopOpsControllerProvider)
-                                .systemHealth
-                                .deadLetters
-                                .where((d) => d.status == 'failed');
-                            if (failures.isEmpty) {
-                              return const Text(
-                                  'All deliveries have been retried.');
-                            }
-                            return Column(children: [
-                              for (final d in failures)
-                                SentryRowTile(
-                                    title: d.recipient,
-                                    subtitle: d.errorMessage,
-                                    actions: [
-                                      if (canRetryDeadLetters)
-                                        OutlinedButton(
-                                            key: Key(
-                                                'dead_letter_retry_${d.id}'),
-                                            onPressed: () =>
-                                                onRetryDeadLetter(d.id),
-                                            child: const Text('Retry')),
-                                    ])
-                            ]);
-                          })),
-                )),
-          ],
-        ],
-      ),
-    );
+              for (final e in events)
+                SentryRowTile(
+                    title: e.label,
+                    subtitle: [
+                      if (e.direction.isNotEmpty) e.direction,
+                      if (e.time != null) ManilaTime.formatDateTime(e.time)
+                    ].join(' · ')),
+            ]);
+      case _Lens.reviews:
+        final feed = ref.watch(campusReviewsProvider);
+        final queue = feed.valueOrNull;
+        if (queue == null) {
+          return Text(feed.hasError
+              ? 'Reviews unavailable. Refresh the dashboard to retry.'
+              : 'Awaiting review data');
+        }
+        if (queue.total == 0) {
+          return const Text('No pending reviews.');
+        }
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (queue.total > queue.rows.length)
+                Text(
+                    'Showing ${queue.rows.length} of ${queue.total} pending reviews'),
+              for (final r in queue.rows)
+                SentryRowTile(title: r.title, subtitle: r.reason),
+            ]);
+      case _Lens.health:
+        final health = ref.watch(desktopOpsControllerProvider).systemHealth;
+        final failures =
+            health.deadLetters.where((d) => d.status == 'failed').toList();
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              KeyValueRow(
+                  label: 'System',
+                  value: health.overallStatus == 'unknown'
+                      ? 'Awaiting telemetry'
+                      : health.overallStatus),
+              KeyValueRow(label: 'Scheduler', value: health.schedulerStatus),
+              if (failures.isNotEmpty)
+                ExpansionTile(
+                    key: const Key('inspect_failed_deliveries'),
+                    title: Text('Failed deliveries (${failures.length})'),
+                    children: [
+                      for (final d in failures)
+                        SentryRowTile(
+                            title: d.recipient,
+                            subtitle: d.errorMessage,
+                            actions: [
+                              TextButton(
+                                  key: Key('dead_letter_retry_${d.id}'),
+                                  onPressed: () async {
+                                    final actor = ref
+                                        .read(authControllerProvider)
+                                        .profile;
+                                    if (actor?.role.isAdmin == true) {
+                                      await ref
+                                          .read(desktopOpsControllerProvider
+                                              .notifier)
+                                          .retryDeadLetter(d.id, actor: actor!);
+                                    }
+                                  },
+                                  child: const Text('Retry'))
+                            ])
+                    ]),
+            ]);
+    }
   }
 }

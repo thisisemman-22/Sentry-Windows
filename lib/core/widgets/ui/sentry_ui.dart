@@ -1387,11 +1387,12 @@ class _SentryRowTileState extends State<SentryRowTile> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: rowContent,
-      ),
+      child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: widget.onTap,
+              child: rowContent)),
     );
   }
 }

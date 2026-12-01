@@ -34,7 +34,7 @@ void main() {
     await tester.pump();
 
     // 2. Verify Overview Command Dashboard renders with concise Confirmed inside KPI label
-    expect(find.text('Confirmed inside'), findsOneWidget);
+    expect(find.text('Parking availability'), findsOneWidget);
 
     // 3. Navigate to Monitoring -> Live Gates (default subtab 0)
     await tester.tap(find.byKey(const Key('nav_tab_monitoring')));

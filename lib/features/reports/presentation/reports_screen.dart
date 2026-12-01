@@ -36,6 +36,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   String _roleFilter = 'All';
   String _statusFilter = 'All';
   bool _isExporting = false;
+  bool _showFilters = false;
   String? _exportFeedback;
   bool _exportIsError = false;
 
@@ -182,70 +183,91 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SectionHeader(
-                title: 'Report preset & filters',
-                subtitle: 'Identifiers are automatically masked in previews.',
-              ),
-              const SizedBox(height: 12),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final report in ContractReportType.values)
-                    ChoiceChip(
-                      key: Key('report_preset_${report.wireValue}'),
-                      label: Text(report.label),
-                      selected: _report == report,
-                      onSelected: (_) => _selectReport(report),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                children: [
-                  _buildDropdownFilter(
-                    key: const Key('report_date_window_dropdown'),
-                    label: 'Date range',
-                    value: _dateWindow,
-                    items: const ['Today', 'Last 7 Days', 'Last 30 Days'],
-                    onChanged: (v) => setState(() => _dateWindow = v),
-                  ),
-                  _buildDropdownFilter(
-                    key: const Key('report_lot_dropdown'),
-                    label: 'Lot',
-                    value: _lotFilter,
-                    items: [
-                      'All',
-                      for (final meta in kCampusParkingLots) meta.lotCode,
-                    ],
-                    onChanged: (v) => setState(() => _lotFilter = v),
-                  ),
-                  _buildDropdownFilter(
-                    key: const Key('report_role_dropdown'),
-                    label: 'Role',
-                    value: _roleFilter,
-                    items: const [
-                      'All',
-                      'student',
-                      'faculty',
-                      'staff',
-                      'guard',
-                      'guest',
-                    ],
-                    onChanged: (v) => setState(() => _roleFilter = v),
-                  ),
-                  if (_report.supportsStatusFilter)
+                  spacing: 16,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    DropdownButton<ContractReportType>(
+                        key: const Key('report_selector'),
+                        value: _report,
+                        selectedItemBuilder: (_) => [
+                              for (final r in ContractReportType.values)
+                                Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(r.label))
+                            ],
+                        items: [
+                          for (final report in ContractReportType.values)
+                            DropdownMenuItem(
+                                value: report,
+                                child: Text(report.label,
+                                    key: Key(
+                                        'report_preset_${report.wireValue}')))
+                        ],
+                        onChanged: (value) {
+                          if (value != null) _selectReport(value);
+                        }),
+                    TextButton.icon(
+                        key: const Key('report_filters_toggle'),
+                        icon: const Icon(Icons.tune_rounded, size: 17),
+                        label: Text(_showFilters ? 'Hide filters' : 'Filters'),
+                        onPressed: () =>
+                            setState(() => _showFilters = !_showFilters)),
+                    Text([
+                      _dateWindow,
+                      if (_lotFilter != 'All') _lotFilter,
+                      if (_roleFilter != 'All') _roleFilter,
+                      if (effectiveStatus != 'All') effectiveStatus
+                    ].join(' · ')),
+                  ]),
+              if (_showFilters) const SizedBox(height: 12),
+              if (_showFilters)
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
                     _buildDropdownFilter(
-                      key: const Key('report_status_dropdown'),
-                      label: 'Status',
-                      value: effectiveStatus,
-                      items: statusOptions,
-                      onChanged: (v) => setState(() => _statusFilter = v),
+                      key: const Key('report_date_window_dropdown'),
+                      label: 'Date range',
+                      value: _dateWindow,
+                      items: const ['Today', 'Last 7 Days', 'Last 30 Days'],
+                      onChanged: (v) => setState(() => _dateWindow = v),
                     ),
-                ],
-              ),
+                    _buildDropdownFilter(
+                      key: const Key('report_lot_dropdown'),
+                      label: 'Lot',
+                      value: _lotFilter,
+                      items: [
+                        'All',
+                        for (final meta in kCampusParkingLots) meta.lotCode,
+                      ],
+                      onChanged: (v) => setState(() => _lotFilter = v),
+                    ),
+                    _buildDropdownFilter(
+                      key: const Key('report_role_dropdown'),
+                      label: 'Role',
+                      value: _roleFilter,
+                      items: const [
+                        'All',
+                        'student',
+                        'faculty',
+                        'staff',
+                        'guard',
+                        'guest',
+                      ],
+                      onChanged: (v) => setState(() => _roleFilter = v),
+                    ),
+                    if (_report.supportsStatusFilter)
+                      _buildDropdownFilter(
+                        key: const Key('report_status_dropdown'),
+                        label: 'Status',
+                        value: effectiveStatus,
+                        items: statusOptions,
+                        onChanged: (v) => setState(() => _statusFilter = v),
+                      ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -343,7 +365,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                                               .downloadExport(
                                                                   job.exportId);
                                                       if (!response.ok ||
-                                                          response.data == null) {
+                                                          response.data ==
+                                                              null) {
                                                         throw StateError(
                                                             'Download unavailable');
                                                       }

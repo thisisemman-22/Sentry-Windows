@@ -4,7 +4,15 @@
 > **Alangilan Campus · Security Guard & ICT Administration Command Console**  
 > **System:** SENTRY (*Smart Entry, Navigation, Tracking, Recognition, and Yard Management* · `AI_Campus_Parking_System`)  
 > **Package / Version:** `campus_parking_desktop` · `v1.0.0+1` (`pubspec.yaml`) · **Contract `1.1.0` (All 142 Endpoints Complete)**  
-> *Last Updated: November 30, 2026*
+> *Last Updated: December 1, 2026*
+
+## December 1, 2026 — One-page campus dashboard
+
+The administrator can monitor parking availability, gate activity, pending reviews and system health in one desktop view. Selecting a marker, lot or status opens an inspector on the dashboard. Bay records, failed deliveries and account settings appear on demand. The Alangilan schematic follows the supplied CET, gym and CEAFA landmarks. B5 is shown just south of CEAFA as an approximate overflow location.
+
+Demo and live modes share the layout. The simulator distinguishes observed bays from unknowns across the official 127-bay plan. Live parking pages, gate history and pending reviews refresh independently. A repository-backed fixture verified live-mode pagination, empty feeds and in-place inspection. Production sign-in was not exercised.
+
+All 77 Flutter tests passed, static analysis reported no issues and the Windows x64 release compiled. The rollback point before this pass is `067ca57`. The completed redesign is tagged `checkpoint/campus-dashboard-redesign`.
 
 ## November 30, 2026 · Windows frontend redesign
 

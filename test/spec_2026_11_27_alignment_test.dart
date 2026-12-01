@@ -238,9 +238,11 @@ void main() {
           find.byKey(const Key('dashboard_system_health_card')),
           findsOneWidget,
         );
+        await tapKey(tester, 'dashboard_system_health_card');
         await tapKey(tester, 'inspect_failed_deliveries');
         await tapKey(tester, 'dead_letter_retry_DLQ-101');
-        expect(find.byKey(const Key('dead_letter_retry_DLQ-101')), findsNothing);
+        expect(
+            find.byKey(const Key('dead_letter_retry_DLQ-101')), findsNothing);
         await tester.tap(find.byTooltip('Close (Esc)'));
         await settle(tester);
 
@@ -261,11 +263,15 @@ void main() {
 
         // Reset U001 succeeds & sets first_login_required
         await tapKey(tester, 'nav_tab_users');
+        await tapKey(tester, 'user_row_U001');
         await tapKey(tester, 'reset_user_pwd_U001');
-        expect(find.byKey(const Key('confirm_reset_to_general_pwd_btn')), findsOneWidget);
+        expect(find.byKey(const Key('confirm_reset_to_general_pwd_btn')),
+            findsOneWidget);
         await tapKey(tester, 'confirm_reset_to_general_pwd_btn');
         expect(
-          container.read(desktopOpsControllerProvider).userAccountStatuses['U001'],
+          container
+              .read(desktopOpsControllerProvider)
+              .userAccountStatuses['U001'],
           'first_login_required',
         );
 
@@ -374,17 +380,20 @@ void main() {
 
         // 2. Monitoring -> Live Gates: 4-digit BSUAL- guest pass verification
         await tapKey(tester, 'nav_tab_monitoring');
-        expect(find.byKey(const Key('guest_pass_prefix_badge')), findsOneWidget);
+        expect(
+            find.byKey(const Key('guest_pass_prefix_badge')), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('guest_pass_4digit_field')),
           '4829',
         );
         await tapKey(tester, 'guest_pass_verify_button');
-        expect(find.byKey(const Key('guest_pass_verify_result')), findsOneWidget);
+        expect(
+            find.byKey(const Key('guest_pass_verify_result')), findsOneWidget);
         expect(find.textContaining('BSUAL-4829'), findsWidgets);
 
         // 3. Reports: all 9 Contract 1.1.0 reports visible for Admin, masked preview, CSV export adds Export History
         await tapKey(tester, 'nav_tab_reports');
+        await tapKey(tester, 'report_selector');
         for (final wire in const [
           'access',
           'cases',

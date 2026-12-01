@@ -33,6 +33,7 @@ class UsersScreen extends ConsumerStatefulWidget {
 
 class _UsersScreenState extends ConsumerState<UsersScreen> {
   String _search = '';
+  bool _filtersOpen = false;
   String _roleFilter = 'all';
   String _statusFilter = 'all';
   bool _confirmGeneralPwd = true;
@@ -373,54 +374,67 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                       onChanged: (v) => setState(() => _search = v),
                     ),
                   ),
-                  SizedBox(
-                    width: 170,
-                    child: DropdownButtonFormField<String>(
-                      key: const Key('users_role_filter'),
-                      initialValue: _roleFilter,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Role'),
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'all', child: Text('All roles')),
-                        DropdownMenuItem(
-                            value: 'student', child: Text('Student')),
-                        DropdownMenuItem(
-                            value: 'faculty', child: Text('Faculty')),
-                        DropdownMenuItem(value: 'staff', child: Text('Staff')),
-                        DropdownMenuItem(value: 'guard', child: Text('Guard')),
-                        DropdownMenuItem(
-                            value: 'administrator',
-                            child: Text('Administrator')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _roleFilter = v);
-                      },
+                  TextButton.icon(
+                      icon: const Icon(Icons.tune_rounded, size: 17),
+                      label: Text(_filtersOpen
+                          ? 'Hide filters'
+                          : [_roleFilter, _statusFilter].any((v) => v != 'all')
+                              ? 'Filters applied'
+                              : 'Filters'),
+                      onPressed: () =>
+                          setState(() => _filtersOpen = !_filtersOpen)),
+                  if (_filtersOpen)
+                    SizedBox(
+                      width: 170,
+                      child: DropdownButtonFormField<String>(
+                        key: const Key('users_role_filter'),
+                        initialValue: _roleFilter,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Role'),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'all', child: Text('All roles')),
+                          DropdownMenuItem(
+                              value: 'student', child: Text('Student')),
+                          DropdownMenuItem(
+                              value: 'faculty', child: Text('Faculty')),
+                          DropdownMenuItem(
+                              value: 'staff', child: Text('Staff')),
+                          DropdownMenuItem(
+                              value: 'guard', child: Text('Guard')),
+                          DropdownMenuItem(
+                              value: 'administrator',
+                              child: Text('Administrator')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _roleFilter = v);
+                        },
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    width: 190,
-                    child: DropdownButtonFormField<String>(
-                      key: const Key('users_status_filter'),
-                      initialValue: _statusFilter,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Status'),
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'all', child: Text('All statuses')),
-                        DropdownMenuItem(
-                            value: 'active', child: Text('Active')),
-                        DropdownMenuItem(
-                            value: 'suspended', child: Text('Suspended')),
-                        DropdownMenuItem(
-                            value: 'first_login_required',
-                            child: Text('First login required')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _statusFilter = v);
-                      },
+                  if (_filtersOpen)
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButtonFormField<String>(
+                        key: const Key('users_status_filter'),
+                        initialValue: _statusFilter,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Status'),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'all', child: Text('All statuses')),
+                          DropdownMenuItem(
+                              value: 'active', child: Text('Active')),
+                          DropdownMenuItem(
+                              value: 'suspended', child: Text('Suspended')),
+                          DropdownMenuItem(
+                              value: 'first_login_required',
+                              child: Text('First login required')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _statusFilter = v);
+                        },
+                      ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(height: 18),
@@ -438,7 +452,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   Builder(builder: (context) {
                     final u = filtered[i];
                     final status = opsCtrl.userStatusFor(u);
-                    final isSelf = u.userId == actor.userId;
                     return SentryRowTile(
                       key: Key('user_row_${u.userCode}'),
                       leading: MonogramAvatar(
@@ -450,11 +463,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                           '${u.roleCode} · ${maskIdentifierForReport(u.email)}',
                       badges: [
                         StatusPill(
-                          label: u.userCode,
-                          tone: PillTone.neutral,
-                          monospace: true,
-                        ),
-                        StatusPill(
                           label: status == 'first_login_required'
                               ? 'First login required'
                               : status,
@@ -463,24 +471,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                               : status == 'suspended'
                                   ? PillTone.err
                                   : PillTone.warn,
-                        ),
-                      ],
-                      actions: [
-                        Tooltip(
-                          message: isSelf
-                              ? 'A second Administrator must reset another Admin account'
-                              : 'Reset forgotten password to General Password',
-                          child: OutlinedButton(
-                            key: Key('reset_user_pwd_${u.userCode}'),
-                            onPressed: isSelf
-                                ? null
-                                : () => _confirmResetPassword(
-                                      context,
-                                      actor,
-                                      u,
-                                    ),
-                            child: const Text('Reset Password'),
-                          ),
                         ),
                       ],
                       onTap: () => _openUserDetailSheet(context, actor, u),
@@ -603,6 +593,18 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       frosted: true,
       title: '${user.fullName} · ${user.userCode}',
       subtitle: '${user.email} · ${user.roleCode}',
+      actionsBuilder: (ctx) => [
+        OutlinedButton.icon(
+            key: Key('reset_user_pwd_${user.userCode}'),
+            icon: const Icon(Icons.lock_reset),
+            label: const Text('Reset password'),
+            onPressed: actor.userId == user.userId
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _confirmResetPassword(context, actor, user);
+                  }),
+      ],
       builder: (ctx) => Consumer(
         builder: (context, ref, _) {
           final sys = ref.watch(sentryScenarioProvider);

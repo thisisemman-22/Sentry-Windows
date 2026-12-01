@@ -1,3 +1,4 @@
+import '../../overview/presentation/campus_aerial_painter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -157,7 +158,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final wide = constraints.maxWidth >= 780;
-                        final hero = _buildEditorialLeft(context);
+                        final hero =
+                            _buildEditorialLeft(context, compact: !wide);
                         final form =
                             _buildFormCard(context, authState, config.isMock);
                         if (!wide) {
@@ -190,32 +192,60 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  Widget _buildEditorialLeft(BuildContext context) {
-    return Reveal(
-        child: Container(
-      padding: const EdgeInsets.all(32),
-      decoration: BoxDecoration(
-          color: SentryColors.crimson, borderRadius: BorderRadius.circular(16)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Batangas State University',
-            style: SentryTheme.display(fontSize: 17, color: Colors.white)),
-        const SizedBox(height: 20),
-        Center(
-            child: GestureDetector(
-                key: const Key('login_logo_hero'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _handleLogoTap,
-                child: const _LogoHero())),
-        const SizedBox(height: 20),
+  Widget _buildEditorialLeft(BuildContext context, {required bool compact}) {
+    final logo = GestureDetector(
+        key: const Key('login_logo_hero'),
+        behavior: HitTestBehavior.opaque,
+        onTap: _handleLogoTap,
+        child: compact
+            ? const SentryInteractiveLogo(size: 44)
+            : const _LogoHero());
+    if (compact) {
+      return Row(children: [
+        logo,
+        const SizedBox(width: 12),
         Text('SENTRY',
             style: SentryTheme.display(
-                fontSize: 48,
-                color: Colors.white,
-                fontWeight: FontWeight.w800)),
-        const Text('Alangilan campus  /  Gate and parking operations',
-            style: TextStyle(color: Colors.white, fontSize: 15)),
-      ]),
-    ));
+                fontSize: 24, color: SentryPalette.of(context).text))
+      ]);
+    }
+    return ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: SizedBox(
+            height: 440,
+            child: Stack(fit: StackFit.expand, children: [
+              const RepaintBoundary(
+                  child: CustomPaint(painter: CampusAerialPainter(dark: true))),
+              DecoratedBox(
+                  decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                    const Color(0xff28212b).withValues(alpha: .55),
+                    const Color(0xff28212b).withValues(alpha: .4),
+                    const Color(0xff28212b)
+                  ]))),
+              Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Batangas State University',
+                            style:
+                                TextStyle(color: Colors.white, fontSize: 16)),
+                        Expanded(child: Center(child: logo)),
+                        Text('SENTRY',
+                            style: SentryTheme.display(
+                                fontSize: 44,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        const Text('Alangilan campus operations',
+                            style:
+                                TextStyle(color: Colors.white, fontSize: 16)),
+                      ])),
+            ])));
   }
 
   Widget _buildFormCard(

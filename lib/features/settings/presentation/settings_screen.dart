@@ -87,104 +87,58 @@ class SettingsScreen extends ConsumerWidget {
             ),
           )
         else ...[
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final authCard = SentryCard(
+          SentryCard(
+              child: Column(children: [
+            SentryRowTile(
                 key: const Key('settings_auth_policy_card'),
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SectionHeader(
-                      title: 'Authentication & lockout',
-                      subtitle: 'Enforced by FastAPI backend auth service.',
-                    ),
-                    const SizedBox(height: 12),
-                    KeyValueRow(
-                      label: 'Access session TTL',
-                      value: '${settings.accessSessionMinutes} minutes',
-                      mono: true,
-                    ),
-                    KeyValueRow(
-                      label: 'Refresh session TTL',
-                      value: '${settings.refreshSessionHours} hours',
-                      mono: true,
-                    ),
-                    KeyValueRow(
-                      label: 'Lockout policy',
-                      value:
-                          '${settings.maxLoginAttempts} attempts -> ${settings.lockoutMinutes} min lockout',
-                      mono: true,
-                    ),
-                    KeyValueRow(
-                      label: 'General password TTL',
-                      value: '${settings.generalPasswordExpiryHours} hours',
-                      mono: true,
-                    ),
-                  ],
-                ),
-              );
-              final runtimeCard = SentryCard(
+                title: 'Sign-in policy',
+                subtitle: 'Session and lockout limits',
+                onTap: () => showDetailsSheet<void>(context,
+                    title: 'Sign-in policy',
+                    builder: (_) => Column(children: [
+                          KeyValueRow(
+                              label: 'Access session',
+                              value:
+                                  '${settings.accessSessionMinutes} minutes'),
+                          KeyValueRow(
+                              label: 'Refresh session',
+                              value: '${settings.refreshSessionHours} hours'),
+                          KeyValueRow(
+                              label: 'Lockout',
+                              value:
+                                  '${settings.maxLoginAttempts} attempts · ${settings.lockoutMinutes} minutes'),
+                          KeyValueRow(
+                              label: 'First-login password',
+                              value:
+                                  '${settings.generalPasswordExpiryHours} hours'),
+                        ]))),
+            const Divider(height: 1),
+            SentryRowTile(
                 key: const Key('settings_runtime_card'),
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SectionHeader(
-                      title: 'Contract, JWT & database',
-                      subtitle: 'Phase 4 OpenAPI server runtime inspection.',
-                      trailing: StatusPill(
-                        label: settings.databaseConnected
-                            ? 'DB Connected (${settings.databaseLatencyMs} ms)'
-                            : 'DB Disconnected',
-                        tone: settings.databaseConnected
-                            ? PillTone.ok
-                            : PillTone.err,
-                        monospace: true,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    KeyValueRow(
-                      label: 'Contract version',
-                      value: settings.contractVersion,
-                      mono: true,
-                    ),
-                    KeyValueRow(
-                      label: 'JWT signing key',
-                      value: settings.signingKeyStatus,
-                      mono: true,
-                    ),
-                    KeyValueRow(
-                      label: 'Allowed CORS origins',
-                      value: settings.corsOrigins.isEmpty
-                          ? 'None configured'
-                          : settings.corsOrigins.join(' · '),
-                      mono: true,
-                    ),
-                  ],
-                ),
-              );
-
-              if (constraints.maxWidth < 980) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    authCard,
-                    const SizedBox(height: 16),
-                    runtimeCard,
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: authCard),
-                  const SizedBox(width: 16),
-                  Expanded(child: runtimeCard),
-                ],
-              );
-            },
-          ),
+                title: 'Service configuration',
+                subtitle: settings.databaseConnected
+                    ? 'Database connected'
+                    : 'Database disconnected',
+                onTap: () => showDetailsSheet<void>(context,
+                    title: 'Service configuration',
+                    builder: (_) => Column(children: [
+                          KeyValueRow(
+                              label: 'Contract version',
+                              value: settings.contractVersion,
+                              mono: true),
+                          KeyValueRow(
+                              label: 'Signing key',
+                              value: settings.signingKeyStatus),
+                          KeyValueRow(
+                              label: 'Database latency',
+                              value: '${settings.databaseLatencyMs} ms'),
+                          KeyValueRow(
+                              label: 'Allowed origins',
+                              value: settings.corsOrigins.isEmpty
+                                  ? 'None configured'
+                                  : settings.corsOrigins.join(', ')),
+                        ]))),
+          ])),
         ],
       ],
     );

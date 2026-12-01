@@ -87,7 +87,7 @@ void main() {
           expect(find.byKey(Key(adminKey)), findsNothing);
         }
 
-        // Account menu (Change password & Logout) + Live/Connecting/Polling indicator
+        // Account menu (Change password & Logout) and simulation indicator
         expect(find.byKey(const Key('operator_account_menu_button')), findsOneWidget);
         await tapKey(tester, 'operator_account_menu_button');
         expect(find.byKey(const Key('menu_change_password')), findsOneWidget);
@@ -95,10 +95,7 @@ void main() {
         await tester.tapAt(const Offset(4, 4));
         await settle(tester);
 
-        final hasConnStatus = find.text('Live').evaluate().isNotEmpty ||
-            find.text('Connecting').evaluate().isNotEmpty ||
-            find.text('Polling').evaluate().isNotEmpty;
-        expect(hasConnStatus, isTrue);
+        expect(find.text('Simulation'), findsOneWidget);
       },
     );
 
