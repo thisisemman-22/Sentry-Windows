@@ -138,7 +138,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
         final canvasHeight = constraints.maxWidth < 700 ? 560.0 : 740.0;
         final legendChips = [
           if (!widget.awaitingTelemetry) ...[
-            LegendDot(color: p.ok, label: 'Free'),
+            LegendDot(color: p.slate, label: 'Free'),
             LegendDot(color: p.warn, label: 'Held 30s'),
             LegendDot(color: p.crimson, label: 'Occupied'),
             LegendDot(color: p.err, label: 'Conflict'),
@@ -162,7 +162,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
               : null,
           decoration: BoxDecoration(
             color: p.isDark ? const Color(0xFF0A0B0E) : const Color(0xFFE5EAF0),
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(color: p.line, width: 1.4),
           ),
           clipBehavior: Clip.antiAlias,
@@ -171,8 +171,10 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
               Positioned.fill(
                 child: CustomPaint(
                   painter: _ArchitecturalGridPainter(
-                    minorColor: p.line.withValues(alpha: p.isDark ? 0.28 : 0.45),
-                    majorColor: p.line.withValues(alpha: p.isDark ? 0.52 : 0.78),
+                    minorColor:
+                        p.line.withValues(alpha: p.isDark ? 0.28 : 0.45),
+                    majorColor:
+                        p.line.withValues(alpha: p.isDark ? 0.52 : 0.78),
                     isDark: p.isDark,
                   ),
                 ),
@@ -189,12 +191,36 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
                 )
               else
                 Positioned.fill(
-                  child: InteractiveViewer(
-                    transformationController: _transformCtrl,
-                    constrained: false,
-                    minScale: 0.45,
-                    maxScale: 2.2,
-                    boundaryMargin: const EdgeInsets.all(64),
+                  child: AnimatedBuilder(
+                    animation: _transformCtrl,
+                    builder: (context, plan) {
+                      final matrix = _transformCtrl.value;
+                      return ClipRect(
+                          child: GestureDetector(
+                              onPanUpdate: matrix.getMaxScaleOnAxis() <= 1
+                                  ? null
+                                  : (event) {
+                                      final next = matrix.clone();
+                                      next.setEntry(
+                                          0,
+                                          3,
+                                          (next.entry(0, 3) + event.delta.dx)
+                                              .clamp(-constraints.maxWidth,
+                                                  constraints.maxWidth));
+                                      next.setEntry(
+                                          1,
+                                          3,
+                                          (next.entry(1, 3) + event.delta.dy)
+                                              .clamp(
+                                                  -canvasHeight, canvasHeight));
+                                      _transformCtrl.value = next;
+                                    },
+                              child: Transform(
+                                  alignment: Alignment.center,
+                                  transform: matrix,
+                                  child: FittedBox(
+                                      fit: BoxFit.contain, child: plan))));
+                    },
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(24, widget.topInset, 24, 76),
                       child: switch (lotCode) {
@@ -226,8 +252,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
                                 width: 48,
                                 height: 48,
                                 decoration: BoxDecoration(
-                                  color: SentryColors.crimson
-                                      .withValues(alpha: p.isDark ? 0.18 : 0.08),
+                                  color: SentryColors.crimson.withValues(
+                                      alpha: p.isDark ? 0.18 : 0.08),
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
@@ -257,8 +283,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
                                 OutlinedButton.icon(
                                   key: const Key('parking_retry_button'),
                                   onPressed: widget.onRetryTelemetry,
-                                  icon:
-                                      const Icon(Icons.refresh_rounded, size: 18),
+                                  icon: const Icon(Icons.refresh_rounded,
+                                      size: 18),
                                   label: const Text('Retry'),
                                 ),
                               ],
@@ -280,8 +306,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
                   child: SpatialGlass(
                     strong: true,
                     radius: 999,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
@@ -433,7 +459,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
                     space: leftSlots[i],
                     width: 144,
                     height: 44,
-                    selected: leftSlots[i].spaceCode == widget.selectedSpaceCode,
+                    selected:
+                        leftSlots[i].spaceCode == widget.selectedSpaceCode,
                     awaitingTelemetry: widget.awaitingTelemetry,
                     onTap: () => widget.onSelectSpace(leftSlots[i]),
                   ),
@@ -523,7 +550,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
                     space: rightSlots[i],
                     width: 144,
                     height: 44,
-                    selected: rightSlots[i].spaceCode == widget.selectedSpaceCode,
+                    selected:
+                        rightSlots[i].spaceCode == widget.selectedSpaceCode,
                     awaitingTelemetry: widget.awaitingTelemetry,
                     onTap: () => widget.onSelectSpace(rightSlots[i]),
                   ),
@@ -781,7 +809,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
         Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('LEFT COLUMN (L1–L9)', style: SentryTheme.eyebrow(color: p.muted)),
+            Text('LEFT COLUMN (L1–L9)',
+                style: SentryTheme.eyebrow(color: p.muted)),
             const SizedBox(height: 8),
             const SizedBox(height: 50),
             for (var i = 0; i < leftCars.length; i++) ...[
@@ -857,7 +886,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
         Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('RIGHT COLUMN (R1–R10)', style: SentryTheme.eyebrow(color: p.muted)),
+            Text('RIGHT COLUMN (R1–R10)',
+                style: SentryTheme.eyebrow(color: p.muted)),
             const SizedBox(height: 8),
             for (var i = 0; i < rightCars.length; i++) ...[
               if (i > 0) const SizedBox(height: 4),
@@ -922,7 +952,9 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
                   label: widget.awaitingTelemetry
                       ? 'Overflow Zone · Awaiting telemetry'
                       : 'Overflow Zone · Aggregate Capacity Active',
-                  tone: widget.awaitingTelemetry ? PillTone.neutral : PillTone.warn,
+                  tone: widget.awaitingTelemetry
+                      ? PillTone.neutral
+                      : PillTone.warn,
                   icon: Icons.layers_outlined,
                 ),
                 StatusPill(
@@ -1022,7 +1054,7 @@ class _BlueprintSlotTile extends StatelessWidget {
       bg = p.warnTint;
       borderColor = p.warn;
     } else if (space.isTrulyAvailableForAllocation) {
-      bg = p.okTint;
+      bg = p.card;
       borderColor = isCenterPainted
           ? const Color(0xFF0D9488)
           : (isMoto ? const Color(0xFF7C3AED) : p.ok);
@@ -1062,9 +1094,8 @@ class _BlueprintSlotTile extends StatelessWidget {
                                 ? 'Free'
                                 : 'Occupied';
 
-    final selectedRingColor = space.isTrulyAvailableForAllocation
-        ? p.ok
-        : SentryColors.crimson;
+    final selectedRingColor =
+        space.isTrulyAvailableForAllocation ? p.ok : SentryColors.crimson;
     if (selected) {
       borderColor = selectedRingColor;
       borderWidth = 2.4;
@@ -1359,15 +1390,6 @@ class _ArchitecturalGridPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final foliageTint = Paint()
-      ..color = isDark
-          ? const Color(0xFF0E1812).withValues(alpha: 0.45)
-          : const Color(0xFFCCE0D0).withValues(alpha: 0.45);
-    canvas.drawCircle(
-        Offset(size.width * 0.94, size.height * 0.14), 110, foliageTint);
-    canvas.drawCircle(
-        Offset(size.width * 0.90, size.height * 0.78), 140, foliageTint);
-
     final minor = Paint()
       ..color = minorColor
       ..strokeWidth = 0.7;

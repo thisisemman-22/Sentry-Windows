@@ -1,3 +1,4 @@
+import 'live_fleet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -58,11 +59,13 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
         const SizedBox(height: 20),
         SmoothSwitcher(
           switchKey: _subTab,
-          child: switch (_subTab) {
-            0 => _buildVehiclesTab(context, profile),
-            1 => _buildRequestsTab(context, profile),
-            _ => _buildRfidTab(context, profile),
-          },
+          child: ref.watch(appConfigProvider).isReal
+              ? LiveFleet(key: ValueKey(_subTab), tab: _subTab)
+              : switch (_subTab) {
+                  0 => _buildVehiclesTab(context, profile),
+                  1 => _buildRequestsTab(context, profile),
+                  _ => _buildRfidTab(context, profile),
+                },
         ),
       ],
     );

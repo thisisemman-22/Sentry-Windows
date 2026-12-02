@@ -1,3 +1,4 @@
+import '../../guard_ops/presentation/live_operations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -15,6 +16,9 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(appConfigProvider).isReal)
+      return const LiveOperations(
+          title: "Guest visits", sections: [OperationsFeed.overdue]);
     final p = SentryPalette.of(context);
     final requests = ref.watch(
       desktopOpsControllerProvider.select((o) => o.guestVisitRequests),

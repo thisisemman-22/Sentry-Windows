@@ -20,14 +20,19 @@ class AdministrationRepository {
     String? cursor,
   }) {
     return apiClient.get<List<AuditLogDto>>(
-      '/api/v1/admin/audit-logs',
+      '/api/v1/admin/audit',
       queryParameters: {
         'limit': limit,
-        if (cursor != null) 'cursor': cursor,
+        if (cursor != null) 'offset': int.tryParse(cursor) ?? 0,
       },
-      parser: (json) => (json as List<dynamic>)
+      parser: (json) => (json['entries'] as List<dynamic>)
           .whereType<Map<String, dynamic>>()
-          .map(AuditLogDto.fromJson)
+          .map((e) => AuditLogDto.fromJson({
+                ...e,
+                'timestamp': e['created_at'],
+                'actor_user_code': e['actor'],
+                'action_type': e['action']
+              }))
           .toList(),
     );
   }
@@ -107,17 +112,32 @@ class AdministrationRepository {
   }
 
   /// Feature 1: Manual User & Vehicle Registration (`POST /api/v1/admin/users/register` with `Idempotency-Key`)
-  Future<ApiEnvelope<ManualUserRegistrationResponse>> registerUserAndVehicleReal(
+  Future<ApiEnvelope<ManualUserRegistrationResponse>>
+      registerUserAndVehicleReal(
     ManualUserRegistrationRequest request, {
     String? idempotencyKey,
   }) {
     return apiClient.post<ManualUserRegistrationResponse>(
-      '/api/v1/admin/users/register',
-      body: request.toJson(),
+      '/api/v1/admin/users',
+      body: {
+        'university_id': request.userCode?.trim(),
+        'email': request.email.trim(),
+        'role': request.roleCode,
+        'full_name': request.fullName.trim(),
+        if (request.includeVehicle)
+          'vehicle': {
+            'vehicle_type': request.vehicleType,
+            if (request.plateNumber?.isNotEmpty == true)
+              'plate': request.plateNumber,
+            if (request.rfidUid?.isNotEmpty == true) 'rfid_uid': request.rfidUid
+          }
+      },
       idempotencyKey: idempotencyKey,
-      parser: (json) => ManualUserRegistrationResponse.fromJson(
-        json as Map<String, dynamic>,
-      ),
+      parser: (json) => ManualUserRegistrationResponse.fromJson({
+        ...json as Map<String, dynamic>,
+        'user_code': json['display_code'] ?? json['university_id'],
+        'role_code': json['role']
+      }),
     );
   }
 

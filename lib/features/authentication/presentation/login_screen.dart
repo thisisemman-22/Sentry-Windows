@@ -199,7 +199,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         onTap: _handleLogoTap,
         child: compact
             ? const SentryInteractiveLogo(size: 44)
-            : const _LogoHero());
+            : const SentryInteractiveLogo(size: 68));
     if (compact) {
       return Row(children: [
         logo,
@@ -210,7 +210,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ]);
     }
     return ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(8),
         child: SizedBox(
             height: 440,
             child: Stack(fit: StackFit.expand, children: [
@@ -222,9 +222,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                    const Color(0xff28212b).withValues(alpha: .55),
-                    const Color(0xff28212b).withValues(alpha: .4),
-                    const Color(0xff28212b)
+                    const Color(0xff670526).withValues(alpha: .55),
+                    const Color(0xff670526).withValues(alpha: .4),
+                    const Color(0xff670526)
                   ]))),
               Padding(
                   padding: const EdgeInsets.all(28),
@@ -234,14 +234,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const Text('Batangas State University',
                             style:
                                 TextStyle(color: Colors.white, fontSize: 16)),
-                        Expanded(child: Center(child: logo)),
+                        const Spacer(),
+                        Align(alignment: Alignment.centerLeft, child: logo),
+                        const SizedBox(height: 18),
                         Text('SENTRY',
                             style: SentryTheme.display(
                                 fontSize: 44,
                                 color: Colors.white,
                                 fontWeight: FontWeight.w800)),
                         const SizedBox(height: 4),
-                        const Text('Alangilan campus operations',
+                        const Text('Alangilan campus',
                             style:
                                 TextStyle(color: Colors.white, fontSize: 16)),
                       ])),
@@ -270,7 +272,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   child: Semantics(
                     header: true,
                     child: Text(
-                      'Sign in to Guard & ICT Console',
+                      'Operator sign-in',
                       style: SentryTheme.display(
                         fontSize: 24,
                         fontWeight: FontWeight.w800,
@@ -290,7 +292,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             Text(
               isMock
                   ? 'Choose a demo role or enter your operator credentials.'
-                  : 'Enter your operator credentials to sign in.',
+                  : 'Use your university ID and password.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 20),
@@ -476,81 +478,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 }
 
 /// Crimson hero tile with the inverted interactive logo and calm sonar rings.
-class _LogoHero extends StatefulWidget {
-  const _LogoHero();
-
-  @override
-  State<_LogoHero> createState() => _LogoHeroState();
-}
-
-class _LogoHeroState extends State<_LogoHero>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 3200),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (SentryMotion.reduced(context)) {
-      _ctrl.stop();
-    } else if (!_ctrl.isAnimating) {
-      _ctrl.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 212,
-      height: 212,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _ctrl,
-              builder: (context, _) => CustomPaint(
-                size: const Size(220, 220),
-                painter: _SonarPainter(_ctrl.value),
-              ),
-            ),
-          ),
-          const SentryInteractiveLogo.inverted(size: 132),
-        ],
-      ),
-    );
-  }
-}
-
-class _SonarPainter extends CustomPainter {
-  final double t;
-  const _SonarPainter(this.t);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    for (var i = 0; i < 3; i++) {
-      final phase = (t + i / 3) % 1.0;
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = Colors.white.withValues(alpha: 0.28 * (1 - phase));
-      canvas.drawCircle(c, 60 + phase * 50, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SonarPainter old) => old.t != t;
-}
-
 class _PersonaButton extends StatelessWidget {
   final String label;
   final bool selected;

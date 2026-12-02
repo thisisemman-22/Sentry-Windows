@@ -359,27 +359,20 @@ class InfoHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
-    return Tooltip(
-      message: message,
-      preferBelow: false,
-      triggerMode: TooltipTriggerMode.tap,
-      child: Semantics(
-        label: 'More info: $message',
-        child: Focus(
-          child: Builder(builder: (context) {
-            final focused = Focus.of(context).hasFocus;
-            return Container(
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: focused ? Border.all(color: p.crimson, width: 2) : null,
-              ),
-              child:
-                  Icon(Icons.help_outline_rounded, size: size, color: p.muted),
-            );
-          }),
-        ),
-      ),
+    return IconButton(
+      tooltip: 'More information',
+      visualDensity: VisualDensity.compact,
+      icon: Icon(Icons.help_outline_rounded, size: size, color: p.muted),
+      onPressed: () => showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: const Text('More information'),
+                  content: Text(message),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Close'))
+                  ])),
     );
   }
 }
@@ -1350,8 +1343,7 @@ class _SentryRowTileState extends State<SentryRowTile> {
               ),
               if (!isNarrow && trailingWidgets.isNotEmpty) ...[
                 const SizedBox(width: 14),
-                Flexible(
-                  fit: FlexFit.loose,
+                Expanded(
                   child: Wrap(
                     spacing: 8,
                     runSpacing: 6,
@@ -1371,6 +1363,7 @@ class _SentryRowTileState extends State<SentryRowTile> {
               mainRow,
               const SizedBox(height: 10),
               Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 8,
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,

@@ -1,3 +1,4 @@
+import 'live_guests.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -93,12 +94,16 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
         const SizedBox(height: 18),
         SmoothSwitcher(
           switchKey: _subTab,
-          child: switch (_subTab) {
-            0 =>
-              _buildVisitRequestsTab(context, ops.guestVisitRequests, profile),
-            1 => _buildGuestAccountsTab(context, ops.guestAccounts, profile),
-            _ => _buildOverdueAndHistoryTab(context, ops.guestVisitRequests),
-          },
+          child: ref.watch(appConfigProvider).isReal
+              ? LiveGuests(key: ValueKey(_subTab), tab: _subTab)
+              : switch (_subTab) {
+                  0 => _buildVisitRequestsTab(
+                      context, ops.guestVisitRequests, profile),
+                  1 =>
+                    _buildGuestAccountsTab(context, ops.guestAccounts, profile),
+                  _ =>
+                    _buildOverdueAndHistoryTab(context, ops.guestVisitRequests),
+                },
         ),
       ],
     );

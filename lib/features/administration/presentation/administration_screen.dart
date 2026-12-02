@@ -219,8 +219,9 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
   Future<void> _submitManualRegistration(ProfileDto actor) async {
     final effectiveIncludeVehicle =
         _selectedRoleCode == 'student' ? true : _includeVehicle;
-    final effectiveBuilding =
-        _selectedRoleCode == 'student' ? _selectedBuildingCode : _selectedBuildingCode;
+    final effectiveBuilding = _selectedRoleCode == 'student'
+        ? _selectedBuildingCode
+        : _selectedBuildingCode;
 
     final request = ManualUserRegistrationRequest(
       fullName: _fullNameCtrl.text,
@@ -235,6 +236,11 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     );
 
     final clientErrors = request.validate();
+    if (ref.read(appConfigProvider).isReal) {
+      clientErrors.remove('user_code');
+      if ((request.userCode ?? '').trim().isEmpty)
+        clientErrors['user_code'] = 'Enter a university ID.';
+    }
     if (clientErrors.isNotEmpty) {
       setState(() {
         _regFieldErrors = clientErrors;
@@ -323,7 +329,8 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
         label: 'Face Photos (JPG, PNG)',
         extensions: <String>['jpg', 'jpeg', 'png'],
       );
-      final files = await openFiles(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+      final files =
+          await openFiles(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
       if (files.isEmpty) return;
 
       final remainingSlots = 5 - _stagedFaceFrames.length;
@@ -435,8 +442,7 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     setState(() {
       _stagedFaceFrames.add(
         _StagedFaceFrame(
-          fileName:
-              '${userCode.toLowerCase()}_webcam_frame_0$frameNumber.png',
+          fileName: '${userCode.toLowerCase()}_webcam_frame_0$frameNumber.png',
           sourceLabel: 'Webcam capture (Dev Test Mode)',
           previewBytes: _kDevTestPngBytes,
           base64Payload: base64Encode(_kDevTestPngBytes),
@@ -685,9 +691,7 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             action: OutlinedButton.icon(
               key: const Key('real_api_retry_button'),
               onPressed: () {
-                ref
-                    .read(sentryScenarioProvider.notifier)
-                    .clearRealApiFailure();
+                ref.read(sentryScenarioProvider.notifier).clearRealApiFailure();
               },
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: const Text('Retry'),
@@ -739,9 +743,7 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                               ),
                               StatusPill(
                                 label: isAdmin ? 'Administrator' : 'Guard',
-                                tone: isAdmin
-                                    ? PillTone.ok
-                                    : PillTone.crimson,
+                                tone: isAdmin ? PillTone.ok : PillTone.crimson,
                               ),
                             ],
                           ),
@@ -918,160 +920,164 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             )
           else
             for (var i = 0; i < sysState.participantDirectory.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            Builder(builder: (context) {
-              final u = sysState.participantDirectory[i];
-              final faceStatus = sysState.faceEnrollments[u.userCode];
-              final isEnrolled = faceStatus?.isEnrolled ?? u.faceEnrolled;
-              return Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: p.subtle,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '${u.fullName} (${u.userCode})',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium,
-                                ),
-                                StatusPill(
-                                  label: isEnrolled
-                                      ? 'Face enrolled'
-                                      : 'Face not enrolled',
-                                  tone: isEnrolled
-                                      ? PillTone.ok
-                                      : PillTone.warn,
-                                ),
-                                if (u.buildingCode != null)
-                                  StatusPill(
-                                    label: u.buildingCode!,
-                                    tone: PillTone.neutral,
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              u.email,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            TextButton.icon(
-                              key: Key('manage_face_${u.userCode}'),
-                              onPressed: () =>
-                                  _proceedToFacialEnrollmentForUser(u.userCode),
-                              icon: const Icon(
-                                Icons.face_retouching_natural_outlined,
-                                size: 17,
-                              ),
-                              label: const Text('Facial enrollment'),
-                            ),
-                            OutlinedButton.icon(
-                              key: Key('p05_add_vehicle_${u.userCode}'),
-                              onPressed: () =>
-                                  _openRegisterVehicleDialog(u.userCode),
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: const Text('Add vehicle'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (u.vehicles.isEmpty)
-                      Text(
-                        'No vehicles registered.',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      )
-                    else
+              if (i > 0) const SizedBox(height: 12),
+              Builder(builder: (context) {
+                final u = sysState.participantDirectory[i];
+                final faceStatus = sysState.faceEnrollments[u.userCode];
+                final isEnrolled = faceStatus?.isEnrolled ?? u.faceEnrolled;
+                return Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: p.subtle,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
                         children: [
-                          for (final v in u.vehicles)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: p.card,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: p.line),
-                              ),
-                              child: Wrap(
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
                                 spacing: 8,
-                                runSpacing: 6,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
-                                    v.vehicleCode,
-                                    style: SentryTheme.mono(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.text,
-                                    ),
-                                  ),
-                                  PlateBadge(
-                                    plateText: v.plateNumberDisplay,
-                                    rfidUid: v.rfidUid,
-                                    isCompact: true,
+                                    '${u.fullName} (${u.userCode})',
+                                    style:
+                                        Theme.of(context).textTheme.titleMedium,
                                   ),
                                   StatusPill(
-                                    label: v.authorizationStatus == 'authorized'
-                                        ? 'Authorized'
-                                        : 'Revoked',
-                                    tone: v.authorizationStatus == 'authorized'
+                                    label: isEnrolled
+                                        ? 'Face enrolled'
+                                        : 'Face not enrolled',
+                                    tone: isEnrolled
                                         ? PillTone.ok
-                                        : PillTone.err,
+                                        : PillTone.warn,
                                   ),
-                                  TextButton(
-                                    key: Key(
-                                        'p06_toggle_${u.userCode}_${v.vehicleCode}'),
-                                    onPressed: () {
-                                      ref
-                                          .read(sentryScenarioProvider.notifier)
-                                          .toggleVehicleAuthorizationStatus(
-                                            actor: profile,
-                                            userCode: u.userCode,
-                                            vehicleCode: v.vehicleCode,
-                                          );
-                                    },
-                                    child: Text(
-                                      v.authorizationStatus == 'authorized'
-                                          ? 'Revoke'
-                                          : 'Authorize',
+                                  if (u.buildingCode != null)
+                                    StatusPill(
+                                      label: u.buildingCode!,
+                                      tone: PillTone.neutral,
                                     ),
-                                  ),
                                 ],
                               ),
-                            ),
+                              const SizedBox(height: 2),
+                              Text(
+                                u.email,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              TextButton.icon(
+                                key: Key('manage_face_${u.userCode}'),
+                                onPressed: () =>
+                                    _proceedToFacialEnrollmentForUser(
+                                        u.userCode),
+                                icon: const Icon(
+                                  Icons.face_retouching_natural_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text('Facial enrollment'),
+                              ),
+                              OutlinedButton.icon(
+                                key: Key('p05_add_vehicle_${u.userCode}'),
+                                onPressed: () =>
+                                    _openRegisterVehicleDialog(u.userCode),
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: const Text('Add vehicle'),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
-                  ],
-                ),
-              );
-            }),
-          ],
+                      const SizedBox(height: 12),
+                      if (u.vehicles.isEmpty)
+                        Text(
+                          'No vehicles registered.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        )
+                      else
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            for (final v in u.vehicles)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.card,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: p.line),
+                                ),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      v.vehicleCode,
+                                      style: SentryTheme.mono(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.text,
+                                      ),
+                                    ),
+                                    PlateBadge(
+                                      plateText: v.plateNumberDisplay,
+                                      rfidUid: v.rfidUid,
+                                      isCompact: true,
+                                    ),
+                                    StatusPill(
+                                      label:
+                                          v.authorizationStatus == 'authorized'
+                                              ? 'Authorized'
+                                              : 'Revoked',
+                                      tone:
+                                          v.authorizationStatus == 'authorized'
+                                              ? PillTone.ok
+                                              : PillTone.err,
+                                    ),
+                                    TextButton(
+                                      key: Key(
+                                          'p06_toggle_${u.userCode}_${v.vehicleCode}'),
+                                      onPressed: () {
+                                        ref
+                                            .read(
+                                                sentryScenarioProvider.notifier)
+                                            .toggleVehicleAuthorizationStatus(
+                                              actor: profile,
+                                              userCode: u.userCode,
+                                              vehicleCode: v.vehicleCode,
+                                            );
+                                      },
+                                      child: Text(
+                                        v.authorizationStatus == 'authorized'
+                                            ? 'Revoke'
+                                            : 'Authorize',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                );
+              }),
+            ],
         ],
       ),
     );
@@ -1092,11 +1098,7 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SectionHeader(
-            title: 'Manual user & vehicle registration',
-            subtitle:
-                'Register a campus participant or staff member and link their primary vehicle.',
-            hint:
-                'Submits POST /api/v1/admin/users/register with an automatic Idempotency-Key UUID v4.',
+            title: 'Register a campus user',
           ),
           const SizedBox(height: 20),
 
@@ -1147,8 +1149,11 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                 key: const Key('reg_user_code_field'),
                 controller: _userCodeCtrl,
                 decoration: InputDecoration(
-                  labelText: 'User code (optional · auto-generated)',
-                  hintText: 'e.g. U008 (matches ^U[0-9]{3,8}\$)',
+                  labelText: ref.watch(appConfigProvider).isReal
+                      ? 'University ID *'
+                      : 'User code (optional)',
+                  hintText:
+                      ref.watch(appConfigProvider).isReal ? null : 'e.g. U008',
                   errorText: _regFieldErrors['user_code'],
                 ),
               );
@@ -1219,34 +1224,38 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                   });
                 },
               );
-              final buildingDropdown = DropdownButtonFormField<String?>(
-                key: const Key('reg_building_dropdown'),
-                initialValue: _selectedBuildingCode,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Destination building',
-                ),
-                items: const [
-                  DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('None (Guard / Admin)'),
-                  ),
-                  DropdownMenuItem(value: 'CET', child: Text('CET')),
-                  DropdownMenuItem(
-                    value: 'REGISTRAR',
-                    child: Text('REGISTRAR'),
-                  ),
-                  DropdownMenuItem(value: 'STEERHUB', child: Text('STEERHUB')),
-                  DropdownMenuItem(
-                    value: 'FITNESS CENTER',
-                    child: Text('FITNESS CENTER'),
-                  ),
-                  DropdownMenuItem(value: 'CEAFA', child: Text('CEAFA')),
-                  DropdownMenuItem(value: 'CICS', child: Text('CICS')),
-                  DropdownMenuItem(value: 'RGR', child: Text('RGR')),
-                ],
-                onChanged: (v) => setState(() => _selectedBuildingCode = v),
-              );
+              final buildingDropdown = ref.watch(appConfigProvider).isReal
+                  ? const SizedBox.shrink()
+                  : DropdownButtonFormField<String?>(
+                      key: const Key('reg_building_dropdown'),
+                      initialValue: _selectedBuildingCode,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Destination building',
+                      ),
+                      items: const [
+                        DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('None (Guard / Admin)'),
+                        ),
+                        DropdownMenuItem(value: 'CET', child: Text('CET')),
+                        DropdownMenuItem(
+                          value: 'REGISTRAR',
+                          child: Text('REGISTRAR'),
+                        ),
+                        DropdownMenuItem(
+                            value: 'STEERHUB', child: Text('STEERHUB')),
+                        DropdownMenuItem(
+                          value: 'FITNESS CENTER',
+                          child: Text('FITNESS CENTER'),
+                        ),
+                        DropdownMenuItem(value: 'CEAFA', child: Text('CEAFA')),
+                        DropdownMenuItem(value: 'CICS', child: Text('CICS')),
+                        DropdownMenuItem(value: 'RGR', child: Text('RGR')),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _selectedBuildingCode = v),
+                    );
 
               if (!wide) {
                 return Column(
@@ -1486,7 +1495,8 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                 FaceEnrollmentStatusDto(
                   userId: selectedUser.userId,
                   userCode: selectedUser.userCode,
-                  status: selectedUser.faceEnrolled ? 'enrolled' : 'not_enrolled',
+                  status:
+                      selectedUser.faceEnrolled ? 'enrolled' : 'not_enrolled',
                   faceTemplateId: selectedUser.faceEnrolled
                       ? selectedUser.faceTemplateId
                       : null,
@@ -1507,9 +1517,8 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SectionHeader(
-                title: '1. Select registered user for facial enrollment',
-                subtitle:
-                    'Choose a participant to inspect or update their ArcFace template.',
+                title: 'Find an account',
+                subtitle: 'Search by name or university code.',
                 trailing: SizedBox(
                   width: 280,
                   child: TextField(
@@ -1525,32 +1534,30 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: filteredUsers.map((u) {
-                  final isSelected =
-                      selectedUser != null && u.userCode == selectedUser.userCode;
-                  final status = sysState.faceEnrollments[u.userCode]?.status ??
-                      (u.faceEnrolled ? 'enrolled' : 'not_enrolled');
-                  return ChoiceChip(
-                    key: Key('select_face_user_${u.userCode}'),
-                    label: Text(
-                      '${u.fullName} (${u.userCode}) · ${status == 'enrolled' ? 'Enrolled' : 'Not enrolled'}',
-                    ),
-                    selected: isSelected,
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedEnrollmentUserCode = u.userCode;
-                        _realFetchedEnrollment = null;
-                        _stagedFaceFrames.clear();
-                        _enrollmentErrorBanner = null;
-                        _enrollmentSuccessBanner = null;
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
+              if (_enrollmentUserSearchQuery.trim().isNotEmpty ||
+                  selectedUser == null)
+                SizedBox(
+                    height: 168,
+                    child: filteredUsers.isEmpty
+                        ? const Center(child: Text('No matching accounts'))
+                        : ListView.builder(
+                            itemCount: filteredUsers.length,
+                            itemBuilder: (context, index) {
+                              final u = filteredUsers[index];
+                              return ListTile(
+                                  key: ValueKey(u.userCode),
+                                  title: Text(u.fullName),
+                                  trailing: Text(u.userCode),
+                                  onTap: () => setState(() {
+                                        _selectedEnrollmentUserCode =
+                                            u.userCode;
+                                        _ra10173ConsentAccepted = false;
+                                        _realFetchedEnrollment = null;
+                                        _stagedFaceFrames.clear();
+                                        _enrollmentErrorBanner = null;
+                                        _enrollmentSuccessBanner = null;
+                                      }));
+                            })),
             ],
           ),
         ),
@@ -1604,26 +1611,26 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                 selectedUser,
                 canSubmitEnrollment,
               );
-            if (!wide) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    statusCard,
+                    const SizedBox(height: 18),
+                    captureCard,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  statusCard,
-                  const SizedBox(height: 18),
-                  captureCard,
+                  Expanded(flex: 5, child: statusCard),
+                  const SizedBox(width: 18),
+                  Expanded(flex: 6, child: captureCard),
                 ],
               );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 5, child: statusCard),
-                const SizedBox(width: 18),
-                Expanded(flex: 6, child: captureCard),
-              ],
-            );
-          },
-        ),
+            },
+          ),
       ],
     );
   }
@@ -1781,7 +1788,7 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SectionHeader(
-            title: '2. RA 10173 consent & image capture',
+            title: 'Consent and capture',
             subtitle:
                 'Explicit consent is required before uploading or capturing face photos.',
           ),
@@ -1904,7 +1911,8 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                                         height: 68,
                                         width: double.infinity,
                                         fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const Icon(
+                                        errorBuilder: (_, __, ___) =>
+                                            const Icon(
                                           Icons.face_retouching_natural_rounded,
                                           size: 28,
                                         ),
@@ -2304,8 +2312,7 @@ class _Phase4AccountRegistrationCardState
   }
 
   void _syncControllersOnReset(RegisterFormState next) {
-    if (next.attestationReference.isEmpty &&
-        _attestationCtrl.text.isNotEmpty) {
+    if (next.attestationReference.isEmpty && _attestationCtrl.text.isNotEmpty) {
       _attestationCtrl.clear();
     }
     final isEmptyAll = next.identifier.isEmpty &&
@@ -2381,14 +2388,11 @@ class _Phase4AccountRegistrationCardState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SectionHeader(
-            title: 'Phase 4 account registration & reclaim',
+            title: 'Account registration',
             subtitle:
-                'Provision new Student, Security Guard, Faculty, or Staff accounts with per-intent Idempotency-Key protection.',
-            hint:
-                'Submits canonical Phase 4 JSON requests (additionalProperties: false) and returns an opaque registration_id receipt.',
+                'Create a campus account or reclaim an existing registration.',
           ),
           const SizedBox(height: 18),
-
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -2398,14 +2402,12 @@ class _Phase4AccountRegistrationCardState
                   key: _flowKey(flow),
                   label: Text(_flowLabel(flow)),
                   selected: form.flow == flow,
-                  onSelected: form.isSubmitting
-                      ? null
-                      : (_) => ctrl.setFlow(flow),
+                  onSelected:
+                      form.isSubmitting ? null : (_) => ctrl.setFlow(flow),
                 ),
             ],
           ),
           const SizedBox(height: 16),
-
           if (form.isEmployeeFlow) ...[
             const Callout(
               tone: PillTone.warn,
@@ -2416,7 +2418,6 @@ class _Phase4AccountRegistrationCardState
             ),
             const SizedBox(height: 16),
           ],
-
           if (form.errorMessage != null) ...[
             Callout(
               tone: PillTone.err,
@@ -2458,7 +2459,6 @@ class _Phase4AccountRegistrationCardState
             ),
             const SizedBox(height: 16),
           ],
-
           Wrap(
             spacing: 16,
             runSpacing: 12,
@@ -2534,7 +2534,6 @@ class _Phase4AccountRegistrationCardState
             ],
           ),
           const SizedBox(height: 16),
-
           LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 680;
@@ -2664,7 +2663,6 @@ class _Phase4AccountRegistrationCardState
             },
           ),
           const SizedBox(height: 18),
-
           Wrap(
             spacing: 12,
             runSpacing: 10,
@@ -2707,7 +2705,6 @@ class _Phase4AccountRegistrationCardState
                 ),
             ],
           ),
-
           if (form.lastReceipt != null) ...[
             const SizedBox(height: 18),
             Callout(

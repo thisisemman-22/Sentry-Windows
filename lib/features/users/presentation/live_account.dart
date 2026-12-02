@@ -1,0 +1,152 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/providers.dart';
+import '../../../core/widgets/ui/sentry_ui.dart';
+import '../../../core/network/api_envelope.dart';
+import '../../../shared/models/contract_1_1_0_models.dart';
+
+class LiveAccount extends ConsumerStatefulWidget {
+  final String id;
+  final bool guest;
+  final VoidCallback changed;
+  const LiveAccount(
+      {super.key, required this.id, required this.changed, this.guest = false});
+  @override
+  ConsumerState<LiveAccount> createState() => _LiveAccountState();
+}
+
+class _LiveAccountState extends ConsumerState<LiveAccount> {
+  AdminUserDto? account;
+  bool busy = true;
+  String? message;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final result = widget.guest
+          ? await ref.read(adminGuestsRepositoryProvider).getGuest(widget.id)
+          : await ref.read(adminUsersRepositoryProvider).getUser(widget.id);
+      if (mounted)
+        setState(() {
+          account = result.data;
+          message = result.error?.message;
+          busy = false;
+        });
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          message = 'Account unavailable';
+          busy = false;
+        });
+    }
+  }
+
+  Future<void> action(String label) async {
+    if (busy) return;
+    String input = label == 'Edit name' ? account!.fullName : '';
+    final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, update) => AlertDialog(
+                    title: Text(label),
+                    content: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(account!.fullName),
+                      if (label == 'Reset password')
+                        const Text(
+                            'Check the university ID. Resetting the password signs out active sessions.'),
+                      if (label != 'Reactivate')
+                        TextFormField(
+                            initialValue: input,
+                            decoration: InputDecoration(
+                                labelText: label == 'Edit name'
+                                    ? 'Full name'
+                                    : 'Reason'),
+                            onChanged: (v) => update(() => input = v)),
+                    ]),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel')),
+                      FilledButton(
+                          onPressed:
+                              label != 'Reactivate' && input.trim().isEmpty
+                                  ? null
+                                  : () => Navigator.pop(ctx, true),
+                          child: Text(label))
+                    ])));
+    if (!mounted || accepted != true) return;
+    setState(() => busy = true);
+    final users = ref.read(adminUsersRepositoryProvider),
+        guests = ref.read(adminGuestsRepositoryProvider);
+    try {
+      final ApiEnvelope<dynamic> result = switch (label) {
+        'Reset password' => await users.triggerUserPasswordReset(
+            userId: widget.id, reason: input),
+        'Edit name' => await users.updateUser(
+            userId: widget.id,
+            request: AdminUpdateUserRequest(fullName: input.trim())),
+        'Reactivate' => widget.guest
+            ? await guests.activateGuest(widget.id)
+            : await users.activateUser(widget.id),
+        _ => widget.guest
+            ? await guests.suspendGuest(userId: widget.id, reason: input)
+            : await users.suspendUser(userId: widget.id, reason: input)
+      };
+      if (!mounted) return;
+      if (result.ok) {
+        widget.changed();
+        await load();
+        if (mounted)
+          setState(() => message = label == 'Reset password'
+              ? 'Password reset request recorded'
+              : 'Account updated');
+      } else {
+        setState(() =>
+            message = result.error?.message ?? 'Unable to update account');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = account;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (busy) const LinearProgressIndicator(),
+      if (message != null) Text(message!),
+      if (a == null && !busy)
+        TextButton(onPressed: load, child: const Text('Retry')),
+      if (a != null) ...[
+        KeyValueRow(label: 'University ID', value: a.universityId),
+        KeyValueRow(label: 'Email', value: a.email ?? 'Unavailable'),
+        KeyValueRow(label: 'Role', value: a.role),
+        KeyValueRow(label: 'Status', value: a.status ?? 'Unknown'),
+        const Divider(height: 24),
+        Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
+          if (!widget.guest)
+            TextButton(
+                onPressed: busy ? null : () => action('Edit name'),
+                child: const Text('Edit name')),
+          if (ref.watch(authControllerProvider).profile?.userId !=
+              a.userId) ...[
+            TextButton(
+                onPressed: busy
+                    ? null
+                    : () => action(
+                        a.status == 'suspended' ? 'Reactivate' : 'Suspend'),
+                child:
+                    Text(a.status == 'suspended' ? 'Reactivate' : 'Suspend')),
+            TextButton(
+                onPressed: busy ? null : () => action('Reset password'),
+                child: const Text('Reset password'))
+          ]
+        ])
+      ]
+    ]);
+  }
+}

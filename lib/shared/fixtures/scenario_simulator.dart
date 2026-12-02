@@ -31,7 +31,8 @@ class SentrySystemState {
   final List<DeviceDto> devices;
   final List<AuditLogDto> auditLogs;
   final List<ParticipantUserDto> participantDirectory;
-  final Map<String, FaceEnrollmentStatusDto> faceEnrollments; // keyed by userCode
+  final Map<String, FaceEnrollmentStatusDto>
+      faceEnrollments; // keyed by userCode
   final List<String> recentActivityFeed;
   final WsStreamState wsState;
   final String? lastActionBanner;
@@ -58,8 +59,7 @@ class SentrySystemState {
     final activeVisits = visits.where((v) => v.isActive).length;
     final entriesToday = visits.length;
     final exitsToday = visits.where((v) => !v.isActive).length;
-    final formalSpaces =
-        spaces.where((s) => s.isFormalAllocatableBay).toList();
+    final formalSpaces = spaces.where((s) => s.isFormalAllocatableBay).toList();
     final activeHolds =
         formalSpaces.where((s) => s.allocationStatus == 'held').length;
     final pendingReviews = reviewQueue.where((r) => !r.isResolved).length;
@@ -925,8 +925,9 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
     final expiredAttempt = current.copyWith(
       state: 'expired',
       expiresAtUtc: now.subtract(const Duration(seconds: 1)),
-      assignmentStatus:
-          current.assignmentStatus == 'held' ? 'released' : current.assignmentStatus,
+      assignmentStatus: current.assignmentStatus == 'held'
+          ? 'released'
+          : current.assignmentStatus,
       holdExpiresAtUtc: now.subtract(const Duration(seconds: 1)),
     );
     final updatedLanes = Map<String, AttemptDto>.from(state.activeLaneAttempts);
@@ -1252,8 +1253,9 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
 
     final updatedAttempt = attempt.copyWith(
       state: 'cancelled',
-      assignmentStatus:
-          attempt.assignmentStatus == 'held' ? 'released' : attempt.assignmentStatus,
+      assignmentStatus: attempt.assignmentStatus == 'held'
+          ? 'released'
+          : attempt.assignmentStatus,
     );
 
     final updatedSpaces = state.spaces.map((s) {
@@ -1358,8 +1360,7 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
       if (item.isAttemptExpired()) {
         return ApiEnvelope.failure(
           code: ErrorCatalog.attemptExpired,
-          message:
-              'ATTEMPT_EXPIRED: Cannot approve an expired gate attempt.',
+          message: 'ATTEMPT_EXPIRED: Cannot approve an expired gate attempt.',
           httpStatus: 409,
         );
       }
@@ -2022,7 +2023,8 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
       resourceId: corrId,
     );
 
-    final newAttempt = updatedLanes['lane-car-in'] ?? updatedLanes['lane-moto-in'];
+    final newAttempt =
+        updatedLanes['lane-car-in'] ?? updatedLanes['lane-moto-in'];
     state = state.copyWith(
       activeLaneAttempts: updatedLanes,
       attemptHistory: newAttempt != null
@@ -2124,7 +2126,8 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
 
     state = state.copyWith(
       spaces: updatedSpaces,
-      lastActionBanner: 'Updated overhead camera observation for bay $spaceCode.',
+      lastActionBanner:
+          'Updated overhead camera observation for bay $spaceCode.',
     );
   }
 
@@ -2336,7 +2339,8 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
     if (duplicateEmail) {
       return ApiEnvelope.failure(
         code: ErrorCatalog.databaseConflict,
-        message: 'Email $normalizedEmail is already registered to a participant.',
+        message:
+            'Email $normalizedEmail is already registered to a participant.',
         httpStatus: 409,
         details: {
           'field': 'email',
@@ -2354,12 +2358,14 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
       final rawPlate = request.plateNumber?.trim().toUpperCase() ?? '';
       if (rawPlate.isNotEmpty) {
         displayPlate = rawPlate;
-        normalizedPlate = ManualUserRegistrationRequest.normalizePlate(rawPlate);
+        normalizedPlate =
+            ManualUserRegistrationRequest.normalizePlate(rawPlate);
         final duplicatePlate = state.participantDirectory.any(
           (u) => u.vehicles.any(
             (v) =>
                 (v.normalizedPlateNumber != null &&
-                    v.normalizedPlateNumber!.toUpperCase() == normalizedPlate) ||
+                    v.normalizedPlateNumber!.toUpperCase() ==
+                        normalizedPlate) ||
                 (v.plateNumberDisplay != null &&
                     ManualUserRegistrationRequest.normalizePlate(
                           v.plateNumberDisplay!,
@@ -2990,51 +2996,6 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
       }
     }
 
-    if (gateMonitoringRepository != null) {
-      final attemptsRes =
-          await gateMonitoringRepository!.fetchAccessAttemptsReal();
-      if (!attemptsRes.ok && attemptsRes.error != null) {
-        recordRealApiFailure(attemptsRes.error!);
-        return;
-      }
-      if (attemptsRes.data != null) {
-        final lanes = <String, AttemptDto>{};
-        for (final a in attemptsRes.data!) {
-          lanes.putIfAbsent(a.laneId, () => a);
-        }
-        state = state.copyWith(
-          activeLaneAttempts: lanes,
-          attemptHistory: attemptsRes.data,
-          clearRealApiError: true,
-        );
-      }
-    }
-
-    if (guardReviewsRepository != null) {
-      final reviewsRes = await guardReviewsRepository!.fetchGuardReviewsReal();
-      if (!reviewsRes.ok && reviewsRes.error != null) {
-        recordRealApiFailure(reviewsRes.error!);
-        return;
-      }
-      if (reviewsRes.data != null) {
-        state = state.copyWith(
-          reviewQueue: reviewsRes.data,
-          clearRealApiError: true,
-        );
-      }
-    }
-
-    if (accessLogsRepository != null) {
-      final visitsRes = await accessLogsRepository!.fetchCampusVisitsReal();
-      if (!visitsRes.ok && visitsRes.error != null) {
-        recordRealApiFailure(visitsRes.error!);
-        return;
-      }
-      if (visitsRes.data != null) {
-        state = state.copyWith(visits: visitsRes.data, clearRealApiError: true);
-      }
-    }
-
     if (deviceMonitoringRepository != null) {
       final devsRes = await deviceMonitoringRepository!.fetchDevicesReal();
       if (!devsRes.ok && devsRes.error != null) {
@@ -3240,8 +3201,9 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
     state = state.copyWith(
       participantDirectory: dir,
       auditLogs: [log, ...state.auditLogs],
-      lastActionBanner:
-          remove ? 'Removed vehicle $vehicleCode.' : 'Updated vehicle $vehicleCode.',
+      lastActionBanner: remove
+          ? 'Removed vehicle $vehicleCode.'
+          : 'Updated vehicle $vehicleCode.',
     );
     return ApiEnvelope.success(true);
   }

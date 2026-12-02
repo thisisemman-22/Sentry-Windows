@@ -42,8 +42,12 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (ref.read(appConfigProvider).isReal) {
+      if (ref.read(appConfigProvider).isReal &&
+          ref.read(authControllerProvider).profile?.role.isAdmin == true) {
         ref.read(sentryScenarioProvider.notifier).refreshRealSnapshot();
+        ref
+            .read(desktopOpsControllerProvider.notifier)
+            .refreshRealOpsSnapshot();
       }
     });
   }
@@ -145,7 +149,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       ),
       child: KeyedSubtree(
         key: ValueKey(effectiveTab),
-        child: ColoredBox(
+        child: Material(
           color: p.bg,
           child: DesktopViewRouter(tab: effectiveTab),
         ),
@@ -1118,17 +1122,18 @@ class _TopBar extends ConsumerWidget {
             ),
             const SizedBox(width: 12),
           ],
-          Flexible(
-            child: _ConnectionStatus(
-              wsState: ws,
-              simulated: config.isMock,
-              isMobile: isMobile,
-              onResync: () => ref
-                  .read(sentryScenarioProvider.notifier)
-                  .forceFullSnapshotResync(),
-            ),
+          Expanded(
+            child: Align(
+                alignment: Alignment.centerLeft,
+                child: _ConnectionStatus(
+                  wsState: ws,
+                  simulated: config.isMock,
+                  isMobile: isMobile,
+                  onResync: () => ref
+                      .read(sentryScenarioProvider.notifier)
+                      .forceFullSnapshotResync(),
+                )),
           ),
-          const Spacer(),
           Tooltip(
             message: 'Quick jump (Ctrl+K)',
             child: isMobile
@@ -1190,10 +1195,6 @@ class _TopBar extends ConsumerWidget {
                           color: p.text,
                         ),
                       ),
-                      if (!isMobile) ...[
-                        const SizedBox(width: 10),
-                        const _ManilaClock(),
-                      ],
                     ],
                   ),
                 ),
@@ -1258,17 +1259,17 @@ class _ConnectionStatus extends StatelessWidget {
     final isConnected = status == WsConnectionStatus.connected;
     final isReconnecting = status == WsConnectionStatus.reconnecting;
     final color = isConnected
-        ? p.ok
+        ? p.crimson
         : isReconnecting
             ? p.warn
             : p.err;
     final tint = isConnected
-        ? p.okTint
+        ? Colors.transparent
         : isReconnecting
             ? p.warnTint
             : p.errTint;
     final text = isConnected
-        ? p.okText
+        ? p.slate
         : isReconnecting
             ? p.warnText
             : p.errText;
@@ -1304,16 +1305,6 @@ class _ConnectionStatus extends StatelessWidget {
                   color: text,
                 ),
               ),
-              if (!isMobile &&
-                  wsState.lastSyncedAtUtc != null &&
-                  isConnected) ...[
-                const SizedBox(width: 6),
-                Text(
-                  'synced ${ManilaTime.formatTimeOnly(wsState.lastSyncedAtUtc)}',
-                  style: TextStyle(
-                      fontSize: 12, color: text.withValues(alpha: 0.8)),
-                ),
-              ],
               if (!isMobile && !isConnected) ...[
                 const SizedBox(width: 8),
                 TextButton.icon(

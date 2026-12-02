@@ -273,32 +273,33 @@ class ParkingRepository {
   // Legacy compatibility helpers used by existing simulator/views
   // ===========================================================================
 
-  Future<ApiEnvelope<List<SpaceDto>>> fetchParkingAvailabilityReal({
-    String? lotCode,
-    String? compatibility,
-  }) {
-    return apiClient.get<List<SpaceDto>>(
-      '/api/v1/parking-availability',
-      queryParameters: {
-        if (lotCode != null) 'lot_code': lotCode,
-        if (compatibility != null) 'compatibility': compatibility,
-      },
-      parser: (json) {
-        if (json is List<dynamic>) {
-          return json
-              .whereType<Map<String, dynamic>>()
-              .map(SpaceDto.fromJson)
-              .toList();
-        }
-        if (json is Map<String, dynamic> && json['spaces'] is List<dynamic>) {
-          return (json['spaces'] as List<dynamic>)
-              .whereType<Map<String, dynamic>>()
-              .map(SpaceDto.fromJson)
-              .toList();
-        }
-        return const <SpaceDto>[];
-      },
-    );
+  Future<ApiEnvelope<List<SpaceDto>>> fetchParkingAvailabilityReal(
+      {String? lotCode, String? compatibility}) async {
+    final spaces = <SpaceDto>[];
+    var offset = 0;
+    while (true) {
+      final result =
+          await listAdminSlots(lotCode: lotCode, offset: offset, limit: 100);
+      final page = result.data;
+      if (!result.ok || page == null)
+        return ApiEnvelope(ok: false, error: result.error, meta: result.meta);
+      for (final slot in page.slots) {
+        final bay = slot.toSpaceDto();
+        if (compatibility == null || bay.compatibility == compatibility)
+          spaces.add(bay.copyWith(
+              isStale: slot.extra['is_stale'] == true ||
+                  (slot.sensed && slot.extra['camera_online'] == false),
+              allocationStatus: slot.extra['allocation_status']?.toString() ??
+                  (slot.state == 'held' ? 'held' : bay.allocationStatus)));
+      }
+      offset += page.slots.length;
+      if (offset >= page.total)
+        return ApiEnvelope(ok: true, data: spaces, meta: result.meta);
+      if (page.slots.isEmpty)
+        return ApiEnvelope.failure(
+            code: 'INCOMPLETE_PAGE',
+            message: 'The parking service returned an incomplete page.');
+    }
   }
 
   Future<ApiEnvelope<List<BuildingPriorityRow>>> fetchBuildingPrioritiesReal() {

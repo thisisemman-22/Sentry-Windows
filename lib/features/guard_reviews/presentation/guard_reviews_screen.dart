@@ -1,3 +1,4 @@
+import '../../guard_ops/presentation/live_operations.dart';
 import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -102,6 +103,9 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(appConfigProvider).isReal)
+      return const LiveOperations(
+          title: "Review queue", sections: [OperationsFeed.cases]);
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
     final role = ref.watch(authControllerProvider).role;
@@ -313,19 +317,6 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  if (ref.watch(appConfigProvider).isMock)
-                    OutlinedButton.icon(
-                      key: const Key('simulate_stale_version_button'),
-                      onPressed: () {
-                        ref
-                            .read(sentryScenarioProvider.notifier)
-                            .simulateConcurrentVersionBump(
-                              selectedItem.reviewCaseId,
-                            );
-                      },
-                      icon: const Icon(Icons.sync_problem_outlined, size: 17),
-                      label: const Text('Test version conflict'),
-                    ),
                   IconButton(
                     tooltip: 'Inspect raw IDs and evidence envelope',
                     onPressed: () =>

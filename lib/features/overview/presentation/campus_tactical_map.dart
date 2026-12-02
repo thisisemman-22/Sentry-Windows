@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 import 'campus_aerial_painter.dart';
+import '../../../core/widgets/ui/sentry_ui.dart';
 
 /// Both the map and the adjacent list open the same live lot inspector.
 class CampusTacticalMap extends StatelessWidget {
@@ -11,8 +12,8 @@ class CampusTacticalMap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
-    final ink = p.isDark ? const Color(0xfff1f6ee) : const Color(0xff203a33);
-    final paper = p.isDark ? const Color(0xff213532) : const Color(0xfff8faf4);
+    final ink = p.isDark ? const Color(0xfff1f6ee) : const Color(0xff522634);
+    final paper = p.isDark ? const Color(0xff30252a) : const Color(0xfffaf8f7);
     return Semantics(
         container: true,
         label: 'Alangilan campus parking plan',
@@ -34,11 +35,8 @@ class CampusTacticalMap extends StatelessWidget {
                                       fontSize: 19,
                                       fontWeight: FontWeight.w700,
                                       color: ink))),
-                          Tooltip(
-                              message:
-                                  'Site plan based on the annotated campus reference. B5 is approximately south of CEAFA.',
-                              child: Icon(Icons.info_outline,
-                                  size: 17, color: ink)),
+                          const InfoHint(
+                              'Site plan based on the annotated campus reference. B5 is approximately south of CEAFA.'),
                         ])),
                     Expanded(child: LayoutBuilder(builder: (context, b) {
                       final t = CampusPlanTransform(b.biggest);
@@ -59,7 +57,7 @@ class CampusTacticalMap extends StatelessWidget {
                                   child: Material(
                                       color: entry.key == 'B5'
                                           ? paper
-                                          : const Color(0xff203a33),
+                                          : const Color(0xff522634),
                                       elevation: 2,
                                       shadowColor: Colors.black38,
                                       borderRadius: BorderRadius.circular(8),

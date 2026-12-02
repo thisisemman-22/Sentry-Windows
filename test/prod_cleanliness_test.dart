@@ -32,7 +32,7 @@ void main() {
       await tester.pump();
 
       // Screen title and subtitle render
-      expect(find.text('Sign in to Guard & ICT Console'), findsOneWidget);
+      expect(find.text('Operator sign-in'), findsOneWidget);
 
       // Verify persona chips are NOT present in real mode
       expect(find.byKey(const Key('persona_guard_chip')), findsNothing);
@@ -114,7 +114,7 @@ void main() {
       // After sign-out, session is cleared, dev mode reverts to false, and real mode is active
       expect(capturedRef.read(devModeUnlockedProvider), isFalse);
       expect(capturedRef.read(appConfigProvider).isReal, isTrue);
-      expect(find.text('Sign in to Guard & ICT Console'), findsOneWidget);
+      expect(find.text('Operator sign-in'), findsOneWidget);
 
       // Fields are empty and persona chips are gone again
       expect(find.byKey(const Key('persona_guard_chip')), findsNothing);
@@ -186,21 +186,15 @@ void main() {
       expect(find.text('Live gates'), findsOneWidget);
       // NO 'Simulate encounter' button
       expect(find.text('Simulate encounter'), findsNothing);
-      // All 4 lanes show 'Idle — Waiting for vehicle'
-      expect(find.text('Idle — Waiting for vehicle'), findsNWidgets(4));
-      // Center card shows idle prompt
-      expect(
-        find.text('Gate idle — monitoring for incoming vehicle'),
-        findsOneWidget,
-      );
+      expect(find.text('Recent events'), findsOneWidget);
 
       // Subtab 1: Review Cases
       await tester.tap(find.byKey(const Key('monitoring_subtab_1')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Guard reviews'), findsOneWidget);
+      expect(find.text('Review queue'), findsOneWidget);
       // Starts with empty queue
-      expect(find.text('No pending guard reviews'), findsOneWidget);
+      expect(find.text('Review cases'), findsOneWidget);
       // NO version conflict test button
       expect(
           find.byKey(const Key('simulate_stale_version_button')), findsNothing);
@@ -210,16 +204,7 @@ void main() {
       await tester.tap(find.byKey(const Key('monitoring_subtab_2')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Access logs'), findsOneWidget);
-      expect(find.text('No campus visits recorded'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('access_logs_subtab_1')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('No gate attempts recorded'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('access_logs_subtab_2')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('No registered drivers loaded'), findsOneWidget);
+      expect(find.text('Latest 50 gate records'), findsOneWidget);
 
       // Subtab 3: Cameras & Devices
       await tester.tap(find.byKey(const Key('monitoring_subtab_3')));
@@ -267,7 +252,8 @@ void main() {
       await tester.tap(find.byKey(const Key('users_subtab_2')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('No registered users available'), findsOneWidget);
+      expect(find.text('Find an account by name or university ID'),
+          findsOneWidget);
       expect(find.text('Biometric Enrollment: U001'), findsNothing);
       expect(find.text('Biometric Enrollment: U002'), findsNothing);
     });

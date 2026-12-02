@@ -25,7 +25,7 @@ void main() {
     await tester.pump();
 
     // 1. Verify SENTRY Login Screen renders
-    expect(find.text('Sign in to Guard & ICT Console'), findsOneWidget);
+    expect(find.text('Operator sign-in'), findsOneWidget);
 
     // Sign in as Administrator so Overview, Live Gates & Access Logs are visible.
     await tester.tap(find.byKey(const Key('persona_admin_chip')));
@@ -41,6 +41,11 @@ void main() {
     await tester.pump();
 
     // Verify face_similarity_score is displayed strictly as cosine similarity, never as %
+    final details = find.text('Vehicle verification details');
+    await tester.ensureVisible(details);
+    await tester.tap(details);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     final cosineFinder = find.byKey(const Key('face_cosine_similarity_value'));
     expect(cosineFinder, findsOneWidget);
     final cosineText = tester.widget<Text>(cosineFinder).data ?? '';

@@ -234,8 +234,8 @@ class StatusPill extends StatelessWidget {
 
     switch (tone) {
       case PillTone.ok:
-        bg = p.okTint;
-        fg = p.okText;
+        bg = Colors.transparent;
+        fg = p.slate;
         break;
       case PillTone.warn:
         bg = p.warnTint;
@@ -260,10 +260,10 @@ class StatusPill extends StatelessWidget {
     }
 
     final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

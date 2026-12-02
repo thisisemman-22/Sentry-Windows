@@ -1,3 +1,4 @@
+import '../../guard_ops/presentation/live_operations.dart';
 import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,7 +35,7 @@ class MonitoringScreen extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 4),
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.centerRight,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SegmentTabs(
@@ -67,7 +68,11 @@ class MonitoringScreen extends ConsumerWidget {
             child: switch (subTab) {
               0 => const LiveGateMonitoringScreen(),
               1 => const GuardReviewsScreen(),
-              2 => const AccessLogsScreen(),
+              2 => ref.watch(appConfigProvider).isReal
+                  ? const LiveOperations(
+                      title: 'Entries and exits',
+                      sections: [OperationsFeed.history])
+                  : const AccessLogsScreen(),
               3 => const DeviceMonitoringScreen(),
               _ => const _GuardAccountsAdminTab(),
             },

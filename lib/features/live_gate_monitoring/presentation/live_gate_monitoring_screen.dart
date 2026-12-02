@@ -1,5 +1,5 @@
+import '../../guard_ops/presentation/live_operations.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/demo_controls_sheet.dart';
 import '../../../app/providers.dart';
@@ -31,16 +31,6 @@ class LiveGateMonitoringScreen extends ConsumerStatefulWidget {
 
 class _LiveGateMonitoringScreenState
     extends ConsumerState<LiveGateMonitoringScreen> {
-  final TextEditingController _guestDigitsCtrl = TextEditingController();
-  bool _verifyingGuestPass = false;
-  String? _guestVerifyError;
-
-  @override
-  void dispose() {
-    _guestDigitsCtrl.dispose();
-    super.dispose();
-  }
-
   static const List<_LaneSpec> _lanes = [
     _LaneSpec(
       laneId: 'lane-car-in',
@@ -70,15 +60,15 @@ class _LiveGateMonitoringScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(appConfigProvider).isReal)
+      return const LiveOperations(
+          title: "Live gates", sections: [OperationsFeed.events]);
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
     final selectedLaneId = ref.watch(focusedLaneProvider);
     final attempt = sysState.activeLaneAttempts[selectedLaneId];
     final participant = SentryFixtures.findParticipantByCode(attempt?.userCode);
     final config = ref.watch(appConfigProvider);
-    final ops = ref.watch(desktopOpsControllerProvider);
-    final actor = ref.watch(authControllerProvider).profile ??
-        SentryFixtures.guardOperator;
 
     return ScreenScaffold(
       children: [
@@ -91,7 +81,9 @@ class _LiveGateMonitoringScreenState
               OutlinedButton.icon(
                 key: const Key('live_gates_retry_button'),
                 onPressed: () {
-                  ref.read(sentryScenarioProvider.notifier).refreshRealSnapshot();
+                  ref
+                      .read(sentryScenarioProvider.notifier)
+                      .refreshRealSnapshot();
                 },
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: const Text('Retry'),
@@ -112,266 +104,30 @@ class _LiveGateMonitoringScreenState
         ),
         const SizedBox(height: 24),
 
-        // 1. 4-Lane Selector Cards
-        Reveal(
-          index: 1,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final cards = _lanes.map((lane) {
-                final isSelected = selectedLaneId == lane.laneId;
-                final laneAttempt = sysState.activeLaneAttempts[lane.laneId];
-                final outcome =
-                    laneAttempt?.latestDecision?.outcome ?? 'idle';
-
-                return SentryCard(
-                  key: Key('lane_tab_${lane.laneId}'),
-                  selected: isSelected,
-                  padding: const EdgeInsets.all(18),
-                  radius: 18,
-                  onTap: () {
-                    ref.read(focusedLaneProvider.notifier).state = lane.laneId;
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: isSelected ? p.crimsonTint : p.subtle,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              lane.icon,
-                              size: 19,
-                              color: isSelected ? p.crimson : p.slate,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Spacer(),
-                          Flexible(
-                            child: StatusPill.fromDecisionOutcome(outcome),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        lane.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        laneAttempt?.plateText ??
-                            laneAttempt?.rfidUid ??
-                            'Idle — Waiting for vehicle',
-                        style: laneAttempt != null
-                            ? SentryTheme.mono(
-                                fontSize: 13,
-                                color: p.slate,
-                              )
-                            : Theme.of(context).textTheme.bodySmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                );
-              }).toList();
-
-              if (constraints.maxWidth < 620) {
-                return Column(
-                  children: [
-                    for (final c in cards) ...[
-                      c,
-                      const SizedBox(height: 10),
-                    ],
-                  ],
-                );
-              }
-              if (constraints.maxWidth < 1080) {
-                return Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(child: cards[0]),
-                        const SizedBox(width: 12),
-                        Expanded(child: cards[1]),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(child: cards[2]),
-                        const SizedBox(width: 12),
-                        Expanded(child: cards[3]),
-                      ],
-                    ),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 14),
-                    Expanded(child: cards[i]),
-                  ],
-                ],
-              );
-            },
-          ),
-        ),
-
-        const SizedBox(height: 18),
-
-        // Compact 4-digit BSUAL- Guest Gate Pass Bar (Guard + Admin at gate)
-        SentryCard(
-          key: const Key('guest_gate_verify_card'),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: p.crimsonTint,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.qr_code_scanner_rounded,
-                          size: 18,
-                          color: p.crimson,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Guest pass',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      const SizedBox(width: 6),
-                      const InfoHint(
-                        'Enter the 4 digits shown after BSUAL- on the guest mobile app to verify and link gate entry.',
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Container(
-                        key: const Key('guest_pass_prefix_badge'),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: p.subtle,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: p.line),
-                        ),
-                        child: Text(
-                          'BSUAL-',
-                          style: SentryTheme.mono(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: p.crimson,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 120,
-                        child: TextField(
-                          key: const Key('guest_pass_4digit_field'),
-                          controller: _guestDigitsCtrl,
-                          maxLength: 4,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          decoration: const InputDecoration(
-                            hintText: '4829',
-                            counterText: '',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      FilledButton(
-                        key: const Key('guest_pass_verify_button'),
-                        onPressed: _verifyingGuestPass
-                            ? null
-                            : () async {
-                                setState(() {
-                                  _verifyingGuestPass = true;
-                                  _guestVerifyError = null;
-                                });
-                                final res = await ref
-                                    .read(desktopOpsControllerProvider.notifier)
-                                    .verifyGuestGatePass(
-                                      digits4: _guestDigitsCtrl.text,
-                                      laneId: selectedLaneId,
-                                      actor: actor,
-                                    );
-                                if (!mounted) return;
-                                setState(() {
-                                  _verifyingGuestPass = false;
-                                  if (!res.ok) {
-                                    _guestVerifyError = res.error?.message ??
-                                        'Verification failed.';
-                                  }
-                                });
-                              },
-                        child: Text(
-                            _verifyingGuestPass ? 'Verifying…' : 'Verify'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              if (_guestVerifyError != null) ...[
-                const SizedBox(height: 10),
-                Callout(
-                  key: const Key('guest_pass_verify_error'),
-                  tone: PillTone.err,
-                  icon: Icons.error_outline_rounded,
-                  title: 'Invalid code',
-                  message: _guestVerifyError!,
-                ),
-              ] else if (ops.lastGuestVerification != null) ...[
-                const SizedBox(height: 10),
-                Callout(
-                  key: const Key('guest_pass_verify_result'),
-                  tone: ops.lastGuestVerification!.verified
-                      ? PillTone.ok
-                      : PillTone.err,
-                  icon: ops.lastGuestVerification!.verified
-                      ? Icons.verified_outlined
-                      : Icons.block_rounded,
-                  title:
-                      '${ops.lastGuestVerification!.passCode} · ${ops.lastGuestVerification!.guestFullName ?? 'Guest'}',
-                  message:
-                      '${ops.lastGuestVerification!.message} Plate: ${ops.lastGuestVerification!.plateNumber ?? '—'} · Host: ${ops.lastGuestVerification!.hostName ?? '—'}',
-                ),
-              ],
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 22),
-
+        Material(
+            color: p.card,
+            child: Column(children: [
+              for (final lane in _lanes)
+                Builder(builder: (context) {
+                  final current = sysState.activeLaneAttempts[lane.laneId];
+                  return ListTile(
+                      key: Key('lane_tab_${lane.laneId}'),
+                      selected: selectedLaneId == lane.laneId,
+                      selectedColor: p.crimson,
+                      selectedTileColor: p.crimsonTint,
+                      leading: Icon(lane.icon),
+                      title: Text(lane.title),
+                      subtitle: Text(current?.plateText ??
+                          current?.rfidUid ??
+                          'Waiting for a vehicle'),
+                      trailing: StatusPill.fromDecisionOutcome(
+                          current?.latestDecision?.outcome ?? 'idle'),
+                      onTap: () => ref
+                          .read(focusedLaneProvider.notifier)
+                          .state = lane.laneId);
+                })
+            ])),
+        const SizedBox(height: 16),
         // 2. Active Lane Content with Smooth Transition
         SmoothSwitcher(
           switchKey:
@@ -421,43 +177,47 @@ class _LiveGateMonitoringScreenState
 
                     const SizedBox(height: 18),
 
-                    // Three Clean Verification Cards
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final cards = [
-                          _CredentialCard(attempt: attempt),
-                          _FaceMatchCard(attempt: attempt),
-                          _ParticipantBayCard(
-                            attempt: attempt,
-                            ownerName: participant?.displayName(
-                                  sysState.rosterMode,
-                                ) ??
-                                'Unregistered visitor',
-                            userCode: participant?.userCode,
-                          ),
-                        ];
-                        if (constraints.maxWidth < 920) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final c in cards) ...[
-                                c,
-                                const SizedBox(height: 14),
-                              ],
-                            ],
-                          );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (var i = 0; i < cards.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 16),
-                              Expanded(child: cards[i]),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
+                    ExpansionTile(
+                        title: const Text('Vehicle verification details'),
+                        children: [
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final cards = [
+                                _CredentialCard(attempt: attempt),
+                                _FaceMatchCard(attempt: attempt),
+                                _ParticipantBayCard(
+                                  attempt: attempt,
+                                  ownerName: participant?.displayName(
+                                        sysState.rosterMode,
+                                      ) ??
+                                      'Unregistered visitor',
+                                  userCode: participant?.userCode,
+                                ),
+                              ];
+                              if (constraints.maxWidth < 920) {
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final c in cards) ...[
+                                      c,
+                                      const SizedBox(height: 14),
+                                    ],
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var i = 0; i < cards.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 16),
+                                    Expanded(child: cards[i]),
+                                  ],
+                                ],
+                              );
+                            },
+                          )
+                        ]),
                   ],
                 ),
         ),
@@ -496,56 +256,56 @@ class _LiveGateMonitoringScreenState
                   maxHeight: MediaQuery.sizeOf(context).height * 0.85,
                 ),
                 child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isEntry
-                          ? 'This converts the 30-second hold on bay ${attempt.spaceCode ?? 'assigned bay'} into an active campus visit.'
-                          : 'This closes the active visit and marks bay ${attempt.spaceCode ?? ''} as open again.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('Witnessed crossing at gate'),
-                          onPressed: () {
-                            setModalState(() {
-                              notesCtrl.text =
-                                  'Witnessed vehicle physical crossing at Gate 1 lane.';
-                              validationError = null;
-                            });
-                          },
-                        ),
-                        ActionChip(
-                          label: const Text('Sensor blocked; guard verified'),
-                          onPressed: () {
-                            setModalState(() {
-                              notesCtrl.text =
-                                  'Barrier sensor occluded; guard verified physical passage across loop.';
-                              validationError = null;
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      key: const Key('passage_attestation_notes_field'),
-                      controller: notesCtrl,
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        labelText: 'Guard note (10–500 characters)',
-                        errorText: validationError,
-                        fillColor: p.subtle,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isEntry
+                            ? 'This converts the 30-second hold on bay ${attempt.spaceCode ?? 'assigned bay'} into an active campus visit.'
+                            : 'This closes the active visit and marks bay ${attempt.spaceCode ?? ''} as open again.',
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ActionChip(
+                            label: const Text('Witnessed crossing at gate'),
+                            onPressed: () {
+                              setModalState(() {
+                                notesCtrl.text =
+                                    'Witnessed vehicle physical crossing at Gate 1 lane.';
+                                validationError = null;
+                              });
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('Sensor blocked; guard verified'),
+                            onPressed: () {
+                              setModalState(() {
+                                notesCtrl.text =
+                                    'Barrier sensor occluded; guard verified physical passage across loop.';
+                                validationError = null;
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const Key('passage_attestation_notes_field'),
+                        controller: notesCtrl,
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          labelText: 'Guard note (10–500 characters)',
+                          errorText: validationError,
+                          fillColor: p.subtle,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               actions: [
@@ -711,8 +471,8 @@ class _DecisionHeroBanner extends StatelessWidget {
     final p = SentryPalette.of(context);
     final canConfirm = attempt.canConfirmPassage();
     final needsReview = attempt.state == 'guard_review_required';
-    final isDenied = attempt.state == 'authorization_denied' ||
-        attempt.state == 'expired';
+    final isDenied =
+        attempt.state == 'authorization_denied' || attempt.state == 'expired';
 
     final accent = canConfirm
         ? p.ok
@@ -835,12 +595,12 @@ class _CalmProgressSteps extends StatelessWidget {
       children: List.generate(_labels.length, (index) {
         final step = index + 1;
         final reached = active >= step;
-        final color = reached
-            ? (active == 4 ? p.ok : SentryColors.crimson)
-            : p.line;
+        final color =
+            reached ? (active == 4 ? p.ok : SentryColors.crimson) : p.line;
         return Expanded(
           child: Padding(
-            padding: EdgeInsets.only(right: index < _labels.length - 1 ? 10 : 0),
+            padding:
+                EdgeInsets.only(right: index < _labels.length - 1 ? 10 : 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

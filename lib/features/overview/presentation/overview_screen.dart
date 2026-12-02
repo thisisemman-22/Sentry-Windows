@@ -8,7 +8,6 @@ import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../state/campus_feeds.dart';
 import '../../../shared/models/parking_models.dart';
-import '../../access_logs/presentation/report_export_dialog.dart';
 import 'campus_aerial_painter.dart';
 import 'campus_tactical_map.dart';
 import 'overview_charts.dart';
@@ -77,9 +76,6 @@ class OverviewScreen extends ConsumerWidget {
                   .refreshRealOpsSnapshot();
             },
             icon: const Icon(Icons.refresh_rounded)),
-      const ExportReportMenuButton(
-          buttonKey: Key('overview_export_report_button'),
-          defaultScope: ReportExportScope.parkingUtilization),
     ]);
     final map = CampusTacticalMap(
         onInspect: (code) => inspect(_Lens.parking, lot: code));
@@ -309,7 +305,7 @@ class _LotDirectory extends StatelessWidget {
                             Expanded(
                                 flex: free,
                                 child: const ColoredBox(
-                                    color: Color(0xff4d826d),
+                                    color: Color(0xffa21c38),
                                     child: SizedBox.expand())),
                           if (total - free - unknown > 0)
                             Expanded(

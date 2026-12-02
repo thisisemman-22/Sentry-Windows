@@ -161,14 +161,14 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
       parser: (json) {
         final m = json as Map<String, dynamic>;
         return GeneralPasswordConfigDto(
-          maskedValue: (m['masked'] ?? m['masked_value'])?.toString() ??
-              '••••••••••••',
+          maskedValue:
+              (m['masked'] ?? m['masked_value'])?.toString() ?? '••••••••••••',
           defaultExpiryHours: (m['expires_after_hours'] as num?)?.toInt() ??
               (m['default_expiry_hours'] as num?)?.toInt() ??
               24,
-          updatedAtUtc: DateTime.tryParse(m['updated_at']?.toString() ?? '')
-                  ?.toUtc() ??
-              DateTime.now().toUtc(),
+          updatedAtUtc:
+              DateTime.tryParse(m['updated_at']?.toString() ?? '')?.toUtc() ??
+                  DateTime.now().toUtc(),
           updatedByUserCode:
               (m['updated_by_user_id'] ?? m['updated_by_user_code'])
                       ?.toString() ??
@@ -200,14 +200,14 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
       parser: (json) {
         final m = json as Map<String, dynamic>;
         return GeneralPasswordConfigDto(
-          maskedValue: (m['masked'] ?? m['masked_value'])?.toString() ??
-              '••••••••••••',
+          maskedValue:
+              (m['masked'] ?? m['masked_value'])?.toString() ?? '••••••••••••',
           defaultExpiryHours: (m['expires_after_hours'] as num?)?.toInt() ??
               (m['default_expiry_hours'] as num?)?.toInt() ??
               24,
-          updatedAtUtc: DateTime.tryParse(m['updated_at']?.toString() ?? '')
-                  ?.toUtc() ??
-              DateTime.now().toUtc(),
+          updatedAtUtc:
+              DateTime.tryParse(m['updated_at']?.toString() ?? '')?.toUtc() ??
+                  DateTime.now().toUtc(),
           updatedByUserCode:
               (m['updated_by_user_id'] ?? m['updated_by_user_code'])
                       ?.toString() ??
@@ -360,12 +360,19 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
         return GuestPassLookupDto.fromJson({
           ...m,
           'pass_code': passCode,
+          'vehicle_type': m['vehicle'] is Map
+              ? m['vehicle']['vehicle_type']
+              : m['vehicle_type'],
           'visit_request_id': m['visit_id'] ?? m['visit_request_id'] ?? '',
           'guest_full_name': m['guest_name'] ?? m['guest_full_name'] ?? '',
           'window_start': m['valid_from'] ?? m['window_start'],
           'window_end': m['valid_until'] ?? m['window_end'],
           'host_name': m['host'] ?? m['host_name'] ?? '',
-          'plate_number': m['plate'] ?? m['plate_number'] ?? '',
+          'plate_number':
+              (m['vehicle'] is Map ? m['vehicle']['plate'] : null) ??
+                  m['plate'] ??
+                  m['plate_number'] ??
+                  '',
         });
       },
     );
@@ -389,7 +396,10 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
           passCode: passCode,
           verified: true,
           guestFullName: (m['guest_name'] ?? m['guest_full_name'])?.toString(),
-          plateNumber: (m['plate'] ?? m['plate_number'])?.toString(),
+          plateNumber: ((m['vehicle'] is Map ? m['vehicle']['plate'] : null) ??
+                  m['plate'] ??
+                  m['plate_number'])
+              ?.toString(),
           hostName: (m['host'] ?? m['host_name'])?.toString(),
           message: m['message']?.toString() ??
               'Confirmed $passCode (${m['guest_name'] ?? 'Guest'}) at $laneId.',
@@ -427,7 +437,10 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
           passCode: passCode,
           verified: false,
           guestFullName: (m['guest_name'] ?? m['guest_full_name'])?.toString(),
-          plateNumber: (m['plate'] ?? m['plate_number'])?.toString(),
+          plateNumber: ((m['vehicle'] is Map ? m['vehicle']['plate'] : null) ??
+                  m['plate'] ??
+                  m['plate_number'])
+              ?.toString(),
           hostName: (m['host'] ?? m['host_name'])?.toString(),
           message: m['message']?.toString() ??
               'Mismatch reported for $passCode: ${reason.trim()}',
@@ -454,8 +467,7 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
         return ManualGuestEntryDto(
           entryId: (m['visit_id'] ?? m['entry_id'] ?? entry.entryId).toString(),
           entryCategory: entry.entryCategory,
-          guestFullName:
-              (m['guest_name'] ?? entry.guestFullName).toString(),
+          guestFullName: (m['guest_name'] ?? entry.guestFullName).toString(),
           passCode: entry.passCode,
           plateOrDescription:
               (m['plate'] ?? entry.plateOrDescription)?.toString(),
@@ -711,14 +723,12 @@ class MockDesktopOpsData {
         purpose: 'Network Rack Audit',
         visitDateUtc: todayStart,
         windowStartUtc: now.subtract(const Duration(hours: 6)),
-        windowEndUtc:
-            now.subtract(const Duration(hours: 2, minutes: 15)),
+        windowEndUtc: now.subtract(const Duration(hours: 2, minutes: 15)),
         vehicleType: 'car',
         plateNumber: 'NQZ 314',
         status: 'approved',
         isCurrentlyInside: true,
-        checkedInAtUtc:
-            now.subtract(const Duration(hours: 5, minutes: 50)),
+        checkedInAtUtc: now.subtract(const Duration(hours: 5, minutes: 50)),
       ),
     ];
   }

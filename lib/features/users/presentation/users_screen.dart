@@ -1,3 +1,5 @@
+import 'live_account.dart';
+import 'live_face_enrollment.dart';
 import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +14,6 @@ import '../../../shared/models/auth_models.dart';
 import '../../../shared/models/participant_models.dart';
 import '../../../shared/models/spec_2026_models.dart';
 import '../../administration/presentation/administration_screen.dart';
-import '../../administration/state/register_form_controller.dart';
 
 /// Section 3 & 5: `Users` (Administrator Only)
 /// - Sub-tab 0: Directory with Role/Status filters, General Password control
@@ -24,6 +25,42 @@ import '../../administration/state/register_form_controller.dart';
 /// - Sub-tab 2: Desktop-Only Face Enrollment (`not_enrolled | enrolled | withdrawn`,
 ///   RA 10173 consent, webcam/upload, enrollment history, zero stored images).
 /// - Sub-tab 3: Phase 4 OTP Onboarding & Activation Help.
+typedef _DirectoryQuery = ({
+  String search,
+  String role,
+  String status,
+  int page
+});
+final _directoryPage = FutureProvider.autoDispose
+    .family<({int total, List<ParticipantUserDto> users}), _DirectoryQuery>(
+        (ref, q) async {
+  final repo = ref.watch(adminUsersRepositoryProvider);
+  final result = await repo.listUsers(
+      q: q.search.isEmpty ? null : q.search,
+      role: q.role == 'all' ? null : q.role,
+      status: q.status == 'all' ? null : q.status,
+      offset: q.page * 25,
+      limit: 25);
+  if (!result.ok || result.data == null)
+    throw StateError(result.error?.message ?? 'Directory unavailable');
+  final data = result.data!;
+  return (
+    total: data.total,
+    users: [
+      for (final u in data.users)
+        ParticipantUserDto.fromJson({
+          ...u.extra,
+          'user_id': u.userId,
+          'user_code': u.displayCode ?? u.universityId,
+          'role_code': u.role,
+          'full_name': u.fullName,
+          'email': u.email,
+          'status': u.status ?? 'unknown'
+        })
+    ]
+  );
+});
+
 class UsersScreen extends ConsumerStatefulWidget {
   const UsersScreen({super.key});
 
@@ -33,11 +70,12 @@ class UsersScreen extends ConsumerStatefulWidget {
 
 class _UsersScreenState extends ConsumerState<UsersScreen> {
   String _search = '';
+  int _page = 0;
   bool _filtersOpen = false;
   String _roleFilter = 'all';
   String _statusFilter = 'all';
-  bool _confirmGeneralPwd = true;
   String? _selectedFaceUserCode;
+  bool _recoverActivation = false;
   String? _lastPhase4ReceiptId;
 
   @override
@@ -89,27 +127,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             1 => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SentryCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: CheckboxListTile(
-                        key: const Key('confirm_general_password_checkbox'),
-                        value: _confirmGeneralPwd,
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text(
-                          'Assign current General First-Login Password on save (24h expiry, forced change on first sign-in)',
-                        ),
-                        onChanged: (v) =>
-                            setState(() => _confirmGeneralPwd = v == true),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
                   AdministrationScreen(
                     embeddedSubTab: 3,
                     onProceedToFacialEnrollmentWithCode: (code) {
@@ -125,41 +142,57 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   ),
                 ],
               ),
-            2 => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AdministrationScreen(
-                    embeddedSubTab: 2,
-                    initialEnrollmentUserCode: _selectedFaceUserCode,
-                    onOpenFaceEnrollmentTab: () =>
-                        ref.read(usersSubTabProvider.notifier).state = 2,
+            2 => ref.watch(appConfigProvider).isReal
+                ? LiveFaceEnrollment(initialCode: _selectedFaceUserCode)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AdministrationScreen(
+                        embeddedSubTab: 2,
+                        initialEnrollmentUserCode: _selectedFaceUserCode,
+                        onOpenFaceEnrollmentTab: () =>
+                            ref.read(usersSubTabProvider.notifier).state = 2,
+                      ),
+                      if (opsState.faceHistory.isNotEmpty) ...[
+                        const SizedBox(height: 18),
+                        _FaceHistoryCard(history: opsState.faceHistory),
+                      ],
+                    ],
                   ),
-                  if (opsState.faceHistory.isNotEmpty) ...[
-                    const SizedBox(height: 18),
-                    _FaceHistoryCard(history: opsState.faceHistory),
-                  ],
-                ],
-              ),
             _ => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AdministrationScreen(
-                    embeddedSubTab: 0,
-                    onPhase4ReceiptRecorded: (regId) {
-                      setState(() => _lastPhase4ReceiptId = regId);
-                    },
-                    onOpenActivationHelpTab: () {
-                      ref
-                          .read(registerFormControllerProvider.notifier)
-                          .setFlow(AdminRegistrationFlow.reclaimStudentOrGuard);
-                    },
-                  ),
+                  Align(
+                      alignment: Alignment.centerRight,
+                      child: DropdownButton<bool>(
+                          value: _recoverActivation,
+                          items: const [
+                            DropdownMenuItem(
+                                value: false,
+                                child: Text('Register or reclaim account')),
+                            DropdownMenuItem(
+                                value: true, child: Text('Recover activation')),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _recoverActivation = v ?? false))),
+                  if (!_recoverActivation)
+                    AdministrationScreen(
+                      embeddedSubTab: 0,
+                      onPhase4ReceiptRecorded: (regId) {
+                        setState(() => _lastPhase4ReceiptId = regId);
+                      },
+                      onOpenActivationHelpTab: () {
+                        setState(() => _recoverActivation = true);
+                      },
+                    ),
                   const SizedBox(height: 18),
-                  AdministrationScreen(
-                    embeddedSubTab: 1,
-                    externalPhase4ReceiptId: _lastPhase4ReceiptId,
-                    onOpenPhase4Tab: () {},
-                  ),
+                  if (_recoverActivation)
+                    AdministrationScreen(
+                      embeddedSubTab: 1,
+                      externalPhase4ReceiptId: _lastPhase4ReceiptId,
+                      onOpenPhase4Tab: () =>
+                          setState(() => _recoverActivation = false),
+                    ),
                 ],
               ),
           },
@@ -175,7 +208,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     dynamic sysState,
   ) {
     final opsCtrl = ref.read(desktopOpsControllerProvider.notifier);
-    final dir = (sysState.participantDirectory as List<ParticipantUserDto>);
+    final real = ref.watch(appConfigProvider).isReal;
+    final query = (
+      search: _search.trim(),
+      role: _roleFilter,
+      status: _statusFilter,
+      page: _page
+    );
+    final response = real ? ref.watch(_directoryPage(query)) : null;
+    final dir = real
+        ? (response?.valueOrNull?.users ?? <ParticipantUserDto>[])
+        : (sysState.participantDirectory as List<ParticipantUserDto>);
 
     // Build combined directory (participants + operator accounts A001/G001 for visibility & second-Admin rule checks).
     final allRows = <ParticipantUserDto>[
@@ -194,22 +237,24 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
         ),
     ];
 
-    final filtered = allRows.where((u) {
-      final effectiveStatus = opsCtrl.userStatusFor(u);
-      if (_roleFilter != 'all' && u.roleCode != _roleFilter) return false;
-      if (_statusFilter != 'all' && effectiveStatus != _statusFilter) {
-        return false;
-      }
-      if (_search.trim().isNotEmpty) {
-        final q = _search.trim().toUpperCase();
-        if (!u.fullName.toUpperCase().contains(q) &&
-            !u.userCode.toUpperCase().contains(q) &&
-            !u.email.toUpperCase().contains(q)) {
-          return false;
-        }
-      }
-      return true;
-    }).toList();
+    final filtered = real
+        ? dir
+        : allRows.where((u) {
+            final effectiveStatus = opsCtrl.userStatusFor(u);
+            if (_roleFilter != 'all' && u.roleCode != _roleFilter) return false;
+            if (_statusFilter != 'all' && effectiveStatus != _statusFilter) {
+              return false;
+            }
+            if (_search.trim().isNotEmpty) {
+              final q = _search.trim().toUpperCase();
+              if (!u.fullName.toUpperCase().contains(q) &&
+                  !u.userCode.toUpperCase().contains(q) &&
+                  !u.email.toUpperCase().contains(q)) {
+                return false;
+              }
+            }
+            return true;
+          }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -371,7 +416,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         prefixIcon: Icon(Icons.search_rounded, size: 19),
                         hintText: 'Search name, university ID, email…',
                       ),
-                      onChanged: (v) => setState(() => _search = v),
+                      onChanged: (v) => setState(() {
+                        _page = 0;
+                        _search = v;
+                      }),
                     ),
                   ),
                   TextButton.icon(
@@ -407,7 +455,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                               child: Text('Administrator')),
                         ],
                         onChanged: (v) {
-                          if (v != null) setState(() => _roleFilter = v);
+                          if (v != null)
+                            setState(() {
+                              _page = 0;
+                              _roleFilter = v;
+                            });
                         },
                       ),
                     ),
@@ -431,14 +483,40 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                               child: Text('First login required')),
                         ],
                         onChanged: (v) {
-                          if (v != null) setState(() => _statusFilter = v);
+                          if (v != null)
+                            setState(() {
+                              _page = 0;
+                              _statusFilter = v;
+                            });
                         },
                       ),
                     ),
                 ],
               ),
               const SizedBox(height: 18),
-              if (filtered.isEmpty)
+              if (real && response?.valueOrNull != null)
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  Text(
+                      'Page ${_page + 1} of ${((response!.valueOrNull!.total + 24) ~/ 25).clamp(1, 1 << 30)}'),
+                  IconButton(
+                      tooltip: 'Previous page',
+                      onPressed:
+                          _page == 0 ? null : () => setState(() => _page--),
+                      icon: const Icon(Icons.chevron_left)),
+                  IconButton(
+                      tooltip: 'Next page',
+                      onPressed: (_page + 1) * 25 >= response.valueOrNull!.total
+                          ? null
+                          : () => setState(() => _page++),
+                      icon: const Icon(Icons.chevron_right))
+                ]),
+              if (response?.isLoading == true && response?.valueOrNull == null)
+                const LinearProgressIndicator()
+              else if (response?.hasError == true)
+                TextButton(
+                    onPressed: () => ref.invalidate(_directoryPage(query)),
+                    child: const Text('Directory unavailable · Retry'))
+              else if (filtered.isEmpty)
                 const EmptyState(
                   showBrandLogo: true,
                   icon: Icons.people_outline_rounded,
@@ -588,6 +666,13 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     ProfileDto actor,
     ParticipantUserDto user,
   ) {
+    if (ref.read(appConfigProvider).isReal) {
+      showDetailsSheet<void>(context,
+          title: user.fullName,
+          builder: (_) => LiveAccount(
+              id: user.userId, changed: () => ref.invalidate(_directoryPage)));
+      return;
+    }
     showDetailsSheet<void>(
       context,
       frosted: true,

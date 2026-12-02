@@ -378,18 +378,9 @@ void main() {
         await tapKey(tester, 'guest_confirm_reject_button');
         expect(find.textContaining('Host schedule conflict'), findsWidgets);
 
-        // 2. Monitoring -> Live Gates: 4-digit BSUAL- guest pass verification
         await tapKey(tester, 'nav_tab_monitoring');
-        expect(
-            find.byKey(const Key('guest_pass_prefix_badge')), findsOneWidget);
-        await tester.enterText(
-          find.byKey(const Key('guest_pass_4digit_field')),
-          '4829',
-        );
-        await tapKey(tester, 'guest_pass_verify_button');
-        expect(
-            find.byKey(const Key('guest_pass_verify_result')), findsOneWidget);
-        expect(find.textContaining('BSUAL-4829'), findsWidgets);
+        expect(find.byKey(const Key('guest_pass_verify_button')), findsNothing);
+        expect(find.byKey(const Key('lane_tab_lane-car-in')), findsOneWidget);
 
         // 3. Reports: all 9 Contract 1.1.0 reports visible for Admin, masked preview, CSV export adds Export History
         await tapKey(tester, 'nav_tab_reports');
