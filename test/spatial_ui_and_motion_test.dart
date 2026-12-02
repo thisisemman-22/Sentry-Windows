@@ -136,7 +136,7 @@ void main() {
       expect(find.byKey(const Key('blueprint_zoom_out_btn')), findsOneWidget);
       expect(find.byKey(const Key('blueprint_reset_zoom_btn')), findsOneWidget);
       expect(find.text('PWD / Accessible'), findsOneWidget);
-      expect(find.text('Informal Aisle'), findsOneWidget);
+      expect(find.text('Motorcycle'), findsOneWidget);
 
       await tester
           .ensureVisible(find.byKey(const Key('blueprint_zoom_in_btn')));

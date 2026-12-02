@@ -435,8 +435,8 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
       passageConfirmed: false,
       assignmentId: '50000000-0000-4000-8000-000000000002',
       spaceId: '30000000-0000-4000-8000-000000000202',
-      spaceCode: 'B2-MB2',
-      lotCode: 'B2',
+      spaceCode: 'B4-M2',
+      lotCode: 'B4',
       assignmentStatus: 'assigned',
       committedVisitId: '60000000-0000-4000-8000-000000000002',
     );
@@ -526,7 +526,7 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
         spaceId: '30000000-0000-4000-8000-000000000102',
         spaceCode: 'B1-L2',
       ),
-      // Active Visit 3: U002 riding V002 parked at B2-MB2
+      // Active Visit 3: U002 riding V002 parked at B4-M2
       VisitDto(
         visitId: '60000000-0000-4000-8000-000000000002',
         visitCode: 'VS02',
@@ -542,9 +542,9 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
         enteredAtUtc: now.subtract(const Duration(minutes: 54)),
         entryConfirmationSource: 'guard_attestation',
         assignmentId: '50000000-0000-4000-8000-000000000002',
-        lotCode: 'B2',
+        lotCode: 'B4',
         spaceId: '30000000-0000-4000-8000-000000000202',
-        spaceCode: 'B2-MB2',
+        spaceCode: 'B4-M2',
       ),
       // Historical Closed Visit 4: U007 driving V008 earlier today (completed exit!)
       // Demonstrates V007 and V008 have distinct, non-merged histories under U007!
@@ -1704,7 +1704,7 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
             'SCENARIO T03: Unregistered Plate XYZ9999 -> Hard Denial (UNKNOWN_CREDENTIAL)';
         break;
 
-      case 'T04': // Normal Motorcycle Entry (U006 / V006 RFID + Face) -> Allowed + 30s Hold on B2-MB1
+      case 'T04': // Normal Motorcycle Entry (U006 / V006 RFID + Face) -> Allowed + 30s Hold on B4-M1
         final v006 = SentryFixtures.findVehicleByCode('V006')!;
         final decision = AccessDecisionData(
           decisionId: decId,
@@ -1715,7 +1715,7 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
           outcome: 'allowed',
           reasonCode: 'AUTHORIZED',
           reasonMessage:
-              'T04: ESP32 RFID ${v006.rfidUid} + ArcFace matched U006 (0.82 cosine similarity). Motorcycle bay B2-MB1 held for 30s.',
+              'T04: ESP32 RFID ${v006.rfidUid} + ArcFace matched U006 (0.82 cosine similarity). Motorcycle bay B4-M1 held for 30s.',
           userId: v006.ownerUserId,
           vehicleId: v006.vehicleId,
           visitId: null,
@@ -1749,15 +1749,15 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
           passageConfirmed: false,
           assignmentId: decision.assignmentId,
           spaceId: '30000000-0000-4000-8000-000000000201',
-          spaceCode: 'B2-MB1',
-          lotCode: 'B2',
+          spaceCode: 'B4-M1',
+          lotCode: 'B4',
           assignmentStatus: 'held',
           holdExpiresAtUtc: now.add(const Duration(seconds: 30)),
           committedVisitId: null,
         );
         updatedLanes['lane-moto-in'] = attempt;
         updatedSpaces = updatedSpaces.map((s) {
-          if (s.spaceCode == 'B2-MB1') {
+          if (s.spaceCode == 'B4-M1') {
             return s.copyWith(
               allocationStatus: 'held',
               assignmentId: decision.assignmentId,
@@ -1770,7 +1770,7 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
           return s;
         }).toList();
         feedMsg =
-            'SCENARIO T04: Motorcycle Entry (U006 / V006 RFID 04112233 + Face) -> ALLOWED + 30s Hold on B2-MB1';
+            'SCENARIO T04: Motorcycle Entry (U006 / V006 RFID 04112233 + Face) -> ALLOWED + 30s Hold on B4-M1';
         break;
 
       case 'T06': // Revoked Motorcycle RFID -> DENIED: CREDENTIAL_REVOKED

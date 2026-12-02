@@ -389,13 +389,13 @@ void main() {
       expect(b1.every((s) => s.canManualToggle), isTrue);
 
       expect(b2.length, 27);
-      expect(b2.where((s) => s.compatibility == 'car_only').length, 22); // L1-11 + R1-11
-      expect(b2.where((s) => s.compatibility == 'motorcycle_only').length, 5); // M1-5
+      expect(b2.where((s) => s.compatibility == 'car_only').length, 27); // L1-11 + M1-5 + R1-11
+      expect(b2.where((s) => s.compatibility == 'motorcycle_only').length, 0);
       expect(b2.every((s) => !s.canManualToggle), isTrue); // sensed == true
 
       expect(b3.length, 23);
-      expect(b3.where((s) => s.compatibility == 'car_only').length, 19); // L1-10 + R1-9
-      expect(b3.where((s) => s.compatibility == 'motorcycle_only').length, 4); // M1-4
+      expect(b3.where((s) => s.compatibility == 'car_only').length, 23); // L1-10 + M1-4 + R1-9
+      expect(b3.where((s) => s.compatibility == 'motorcycle_only').length, 0);
       expect(b3.firstWhere((s) => s.label == 'L10').pwd, isTrue);
       expect(b3.where((s) => s.pwd).length, 1);
 

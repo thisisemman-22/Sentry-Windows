@@ -45,7 +45,7 @@ void main() {
   }
 
   group('Lots B1–B5 Surveyed Models & Configurable Zone Labels', () {
-    test('B1–B5 fixture counts, unconfirmed/informal exclusion & PWD flag match surveyed plans', () {
+    test('B1–B5 fixture counts, 127-bay layout & B3-L10 PWD flag match updated SVG plans', () {
       final spaces = SentryFixtures.buildInitialSpaces();
       final b1 = spaces.where((s) => s.lotCode == 'B1').toList();
       final b2 = spaces.where((s) => s.lotCode == 'B2').toList();
@@ -53,55 +53,32 @@ void main() {
       final b4 = spaces.where((s) => s.lotCode == 'B4').toList();
       final b5 = spaces.where((s) => s.lotCode == 'B5').toList();
 
-      // Lot B1: 29 mapped = 27 confirmed formal + 2 unconfirmed far-end (L11 & R11)
-      expect(b1.length, 29);
-      expect(b1.where((s) => s.isFormalAllocatableBay).length, 27);
-      expect(
-        b1.where((s) => s.isUnconfirmed).map((s) => s.spaceCode).toSet(),
-        {'B1-L11', 'B1-R11'},
-      );
-      // R9, R10 marked far-end; L11, R11 must NEVER be truly available
-      expect(b1.firstWhere((s) => s.spaceCode == 'B1-R9').isFarEnd, isTrue);
-      expect(
-        b1.firstWhere((s) => s.spaceCode == 'B1-L11').isTrulyAvailableForAllocation,
-        isFalse,
-      );
+      // Lot B1 (CET): 50 formal = L1–L21 (21) + R1–R19 (19) car + M1–M10 (10) moto
+      expect(b1.length, 50);
+      expect(b1.where((s) => s.isFormalAllocatableBay).length, 50);
+      expect(b1.where((s) => s.compatibility == 'car_only').length, 40);
+      expect(b1.where((s) => s.compatibility == 'motorcycle_only').length, 10);
 
-      // Lot B2: 32 mapped = 10 motorcycle strip + 18 car bays + 4 informal aisle (A1–A4)
-      expect(b2.length, 32);
-      expect(b2.where((s) => s.isFormalAllocatableBay).length, 28);
-      expect(
-        b2.where((s) => s.compatibility == 'motorcycle_only').length,
-        10,
-      );
-      expect(b2.where((s) => s.isInformalAisle).length, 4);
-      expect(
-        b2.firstWhere((s) => s.spaceCode == 'B2-L8').isPartlyOutOfView,
-        isTrue,
-      );
-      expect(
-        b2.firstWhere((s) => s.spaceCode == 'B2-R10').isPartlyOutOfView,
-        isTrue,
-      );
-      // Occupied informal aisle bay B2-A1 never triggers formal occupancy conflict!
-      expect(
-        b2.firstWhere((s) => s.spaceCode == 'B2-A1').hasOccupancyConflict,
-        isFalse,
-      );
+      // Lot B2 (STEER Hub): 27 formal car bays = L1–L11 + M1–M5 + R1–R11
+      expect(b2.length, 27);
+      expect(b2.where((s) => s.isFormalAllocatableBay).length, 27);
+      expect(b2.where((s) => s.compatibility == 'car_only').length, 27);
+      expect(b2.where((s) => s.compatibility == 'motorcycle_only').length, 0);
 
-      // Lot B3: 23 mapped = 20 formal (incl. PWD R10 & center C1) + 3 informal aisle
+      // Lot B3 (Sparta Gym): 23 formal car bays = L1–L10 (incl. PWD L10) + M1–M4 + R1–R9
       expect(b3.length, 23);
-      expect(b3.where((s) => s.isFormalAllocatableBay).length, 20);
-      expect(b3.where((s) => s.isInformalAisle).length, 3);
-      final r10 = b3.firstWhere((s) => s.spaceCode == 'B3-R10');
-      expect(r10.isAccessiblePwd, isTrue);
-      final c1 = b3.firstWhere((s) => s.spaceCode == 'B3-C1');
-      expect(c1.slotCategory, SpaceSlotCategory.formalCenterPainted);
+      expect(b3.where((s) => s.isFormalAllocatableBay).length, 23);
+      expect(b3.where((s) => s.compatibility == 'car_only').length, 23);
+      final l10 = b3.firstWhere((s) => s.spaceCode == 'B3-L10');
+      expect(l10.isAccessiblePwd, isTrue);
 
-      // Lot B4: Schematic pending (empty mock); dynamic JSON spaces supported
-      expect(b4, isEmpty);
+      // Lot B4 (Albert Einstein Building): 27 formal = M1–M9 (9 moto) + L1–L8 + R1–R10 (18 car)
+      expect(b4.length, 27);
+      expect(b4.where((s) => s.isFormalAllocatableBay).length, 27);
+      expect(b4.where((s) => s.compatibility == 'car_only').length, 18);
+      expect(b4.where((s) => s.compatibility == 'motorcycle_only').length, 9);
 
-      // Lot B5: Overflow Lot (8 spaces)
+      // Lot B5: Overflow Lot (8 demo pooled spaces)
       expect(b5.length, 8);
 
       // Configurable display name override from backend `zone_name`
@@ -116,11 +93,12 @@ void main() {
       });
       final b4Meta =
           kCampusParkingLots.firstWhere((m) => m.lotCode == 'B4');
+      expect(b4Meta.isSchematicPending, isFalse);
       expect(b4Meta.resolveName([customSpace]), 'CET North Annex Lot');
-      expect(b4Meta.resolveName(const []), 'CEAFA 2');
+      expect(b4Meta.resolveName(const []), 'Albert Einstein Building');
     });
 
-    test('computeLotSummaries produces B1–B5 & excludes non-allocatable slots from totals', () {
+    test('computeLotSummaries produces B1–B5 totals matching 127 formal bays', () {
       final wsCoord = WsInvalidationCoordinator();
       final ctrl = SentryScenarioController(
         initialRosterMode: RosterMode.classDemo,
@@ -134,20 +112,18 @@ void main() {
         'B4',
         'B5',
       ]);
-      expect(summaries[0].totalSpaces, 27);
-      expect(summaries[0].unconfirmedSpaces, 2);
-      expect(summaries[1].totalSpaces, 28);
-      expect(summaries[1].informalAisleSpaces, 4);
-      expect(summaries[2].totalSpaces, 20);
-      expect(summaries[2].informalAisleSpaces, 3);
-      expect(summaries[3].isSchematicPending, isTrue);
+      expect(summaries[0].totalSpaces, 50);
+      expect(summaries[1].totalSpaces, 27);
+      expect(summaries[2].totalSpaces, 23);
+      expect(summaries[3].totalSpaces, 27);
+      expect(summaries[3].isSchematicPending, isFalse);
       expect(summaries[4].isOverflow, isTrue);
       wsCoord.dispose();
     });
   });
 
   group('Lots B1–B5 Blueprint UI & Inspector Drawer', () {
-    testWidgets('Navigates B1–B5 blueprints, renders PWD R10 / B4 pending / B5 Overflow, and opens Bay Inspector', (tester) async {
+    testWidgets('Navigates B1–B5 blueprints matching 1.svg–4.svg, renders PWD B3-L10 / B5 Overflow, and opens Bay Inspector', (tester) async {
       tester.view.physicalSize = const Size(1600, 960);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -171,9 +147,10 @@ void main() {
       await tester.tap(find.byKey(const Key('nav_tab_parking')));
       await pumpFrameSettle(tester);
 
-      // B1 renders unconfirmed L11/R11 + formal M4 + click B1-L1 -> Bay Inspector Drawer
-      expect(find.byKey(const Key('bay_card_B1-L11')), findsOneWidget);
-      expect(find.byKey(const Key('bay_card_B1-M4')), findsOneWidget);
+      // B1 renders all 50 bays (L1–L21, R1–R19, M1–M10) + opens Bay Inspector
+      expect(find.byKey(const Key('bay_card_B1-L21')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B1-R19')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B1-M10')), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('bay_card_B1-L1')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('bay_card_B1-L1')));
@@ -182,24 +159,34 @@ void main() {
       await tester.tapAt(const Offset(4, 4));
       await pumpFrameSettle(tester);
 
-      // B3 renders PWD badge on R10 & center bay C1
+      // B2 renders L11, M5 parallel car bay, R11
+      await tester.ensureVisible(find.byKey(const Key('parking_tab_B2')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('parking_tab_B2')));
+      await pumpFrameSettle(tester);
+      expect(find.byKey(const Key('bay_card_B2-L11')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B2-M5')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B2-R11')), findsOneWidget);
+
+      // B3 renders PWD badge on L10 + parallel M4 + R9
       await tester.ensureVisible(find.byKey(const Key('parking_tab_B3')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('parking_tab_B3')));
       await pumpFrameSettle(tester);
-      expect(find.byKey(const Key('bay_card_B3-R10')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B3-L10')), findsOneWidget);
       expect(find.text('PWD'), findsOneWidget);
-      expect(find.byKey(const Key('bay_card_B3-C1')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B3-M4')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B3-R9')), findsOneWidget);
 
-      // B4 shows Schematic Pending notice
+      // B4 renders Albert Einstein schematic (M1–M9 moto strip, L1–L8, R1–R10)
       await tester.ensureVisible(find.byKey(const Key('parking_tab_B4')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('parking_tab_B4')));
       await pumpFrameSettle(tester);
-      expect(
-        find.textContaining('Schematic pending'),
-        findsWidgets,
-      );
+      expect(find.textContaining('Schematic pending'), findsNothing);
+      expect(find.byKey(const Key('bay_card_B4-M9')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B4-L8')), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B4-R10')), findsOneWidget);
 
       // B5 shows Overflow Zone pill & aggregate card (no individual slots)
       await tester.ensureVisible(find.byKey(const Key('parking_tab_B5')));

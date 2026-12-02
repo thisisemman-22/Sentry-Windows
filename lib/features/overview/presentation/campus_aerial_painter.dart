@@ -12,10 +12,10 @@ const planCenters = <String, Offset>{
 
 const planNames = {
   'B1': 'CET',
-  'B2': 'Gym',
-  'B3': 'CEAFA 1',
-  'B4': 'CEAFA 2',
-  'B5': 'Overflow'
+  'B2': 'STEER Hub',
+  'B3': 'Sparta Gym',
+  'B4': 'Albert Einstein',
+  'B5': 'Overflow',
 };
 
 class CampusPlanTransform {

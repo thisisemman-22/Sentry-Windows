@@ -12,10 +12,10 @@ class Contract110Constants {
   static const int officialPlanSlotCount = 127;
 
   /// Builds the exact 127 official plan slots (`B1–B4`) from `slot_table_B1-B4.csv`:
-  /// - `B1` (CIT): 50 slots (`L1–L21` car, `R1–R19` car, `M1–M10` moto)
-  /// - `B2` (GYM): 27 slots (`L1–L11` car, `R1–R11` car, `M1–M5` moto)
-  /// - `B3` (CEAFA 1 — tapat ng gym): 23 slots (`L1–L9` car, `L10` car `pwd=yes`, `R1–R9` car, `M1–M4` moto)
-  /// - `B4` (CEAFA 2): 27 slots (`L1–L8` car, `R1–R10` car, `M1–M9` moto)
+  /// - `B1` (CET): 50 slots (`L1–L21` car, `R1–R19` car, `M1–M10` moto)
+  /// - `B2` (STEER Hub): 27 slots (`L1–L11` car, `R1–R11` car, `M1–M5` car parallel)
+  /// - `B3` (Sparta Gym): 23 slots (`L1–L9` car, `L10` car `pwd=yes`, `R1–R9` car, `M1–M4` car parallel)
+  /// - `B4` (Albert Einstein): 27 slots (`L1–L8` car, `R1–R10` car, `M1–M9` moto)
   /// - `B5` (Overflow): 0 individual slots.
   static List<AdminParkingSlotDto> buildOfficial127PlanSlots() {
     final slots = <AdminParkingSlotDto>[];
@@ -50,22 +50,22 @@ class Contract110Constants {
       }
     }
 
-    // B1 (CIT): 50 slots (L1-L21 car, R1-R19 car, M1-M10 moto)
+    // B1 (CET): 50 slots (L1-L21 car, R1-R19 car, M1-M10 moto)
     addRange(lotCode: 'B1', prefix: 'L', count: 21, compatibility: 'car_only', sensed: false);
     addRange(lotCode: 'B1', prefix: 'R', count: 19, compatibility: 'car_only', sensed: false);
     addRange(lotCode: 'B1', prefix: 'M', count: 10, compatibility: 'motorcycle_only', sensed: false);
 
-    // B2 (GYM): 27 slots (L1-L11 car, R1-R11 car, M1-M5 moto)
+    // B2 (STEER Hub): 27 slots (L1-L11 car, R1-R11 car, M1-M5 car parallel)
     addRange(lotCode: 'B2', prefix: 'L', count: 11, compatibility: 'car_only', sensed: true);
     addRange(lotCode: 'B2', prefix: 'R', count: 11, compatibility: 'car_only', sensed: true);
-    addRange(lotCode: 'B2', prefix: 'M', count: 5, compatibility: 'motorcycle_only', sensed: true);
+    addRange(lotCode: 'B2', prefix: 'M', count: 5, compatibility: 'car_only', sensed: true);
 
-    // B3 (CEAFA 1 — tapat ng gym): 23 slots (L1-L9 car, L10 car pwd=yes, R1-R9 car, M1-M4 moto)
+    // B3 (Sparta Gym): 23 slots (L1-L9 car, L10 car pwd=yes, R1-R9 car, M1-M4 car parallel)
     addRange(lotCode: 'B3', prefix: 'L', count: 10, compatibility: 'car_only', sensed: true, pwdIndex: 10);
     addRange(lotCode: 'B3', prefix: 'R', count: 9, compatibility: 'car_only', sensed: true);
-    addRange(lotCode: 'B3', prefix: 'M', count: 4, compatibility: 'motorcycle_only', sensed: true);
+    addRange(lotCode: 'B3', prefix: 'M', count: 4, compatibility: 'car_only', sensed: true);
 
-    // B4 (CEAFA 2): 27 slots (L1-L8 car, R1-R10 car, M1-M9 moto)
+    // B4 (Albert Einstein): 27 slots (L1-L8 car, R1-R10 car, M1-M9 moto)
     addRange(lotCode: 'B4', prefix: 'L', count: 8, compatibility: 'car_only', sensed: true);
     addRange(lotCode: 'B4', prefix: 'R', count: 10, compatibility: 'car_only', sensed: true);
     addRange(lotCode: 'B4', prefix: 'M', count: 9, compatibility: 'motorcycle_only', sensed: true);
