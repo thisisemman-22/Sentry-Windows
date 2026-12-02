@@ -94,33 +94,27 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     final sysState = ref.watch(sentryScenarioProvider);
     final opsState = ref.watch(desktopOpsControllerProvider);
 
+    const titles = [
+      'Directory',
+      'Register user',
+      'Face enrollment',
+      'OTP & activation',
+    ];
+    const subtitles = [
+      'Search and manage campus accounts, roles, and password policies.',
+      'Register new student, faculty, staff, guard, or administrator accounts.',
+      'Enroll, replace, or withdraw RA 10173 biometric templates.',
+      'First-login OTP help, SMS templates, and activation recovery.',
+    ];
+    final safeSubTab = subTab.clamp(0, 3);
+
     return ScreenScaffold(
       children: [
         PageIntro(
-          title: 'Users',
-          subtitle: 'Campus accounts and enrollment.',
-          actions: [
-            SegmentTabs(
-              keyPrefix: 'users_subtab',
-              labels: const [
-                'Directory',
-                'Register User',
-                'Face Enrollment',
-                'OTP & Activation',
-              ],
-              icons: const [
-                Icons.people_outline_rounded,
-                Icons.person_add_alt_1_outlined,
-                Icons.face_retouching_natural_outlined,
-                Icons.support_agent_rounded,
-              ],
-              selected: subTab,
-              onChanged: (i) =>
-                  ref.read(usersSubTabProvider.notifier).state = i,
-            ),
-          ],
+          title: titles[safeSubTab],
+          subtitle: subtitles[safeSubTab],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         SmoothSwitcher(
           switchKey: subTab,
           child: switch (subTab) {

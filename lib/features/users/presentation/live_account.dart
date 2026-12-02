@@ -96,6 +96,10 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
         'Reactivate' => widget.guest
             ? await guests.activateGuest(widget.id)
             : await users.activateUser(widget.id),
+        'Deactivate' => await guests.deactivateGuest(
+            userId: widget.id,
+            reason: input.trim(),
+          ),
         _ => widget.guest
             ? await guests.suspendGuest(userId: widget.id, reason: input)
             : await users.suspendUser(userId: widget.id, reason: input)
@@ -147,9 +151,17 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
                 onPressed: busy
                     ? null
                     : () => action(
-                        a.status == 'suspended' ? 'Reactivate' : 'Suspend'),
-                child:
-                    Text(a.status == 'suspended' ? 'Reactivate' : 'Suspend')),
+                        (a.status == 'suspended' || a.status == 'deactivated')
+                            ? 'Reactivate'
+                            : 'Suspend'),
+                child: Text(
+                    (a.status == 'suspended' || a.status == 'deactivated')
+                        ? 'Reactivate'
+                        : 'Suspend')),
+            if (widget.guest && a.status != 'deactivated')
+              TextButton(
+                  onPressed: busy ? null : () => action('Deactivate'),
+                  child: const Text('Deactivate')),
             TextButton(
                 onPressed: busy ? null : () => action('Reset password'),
                 child: const Text('Reset password'))

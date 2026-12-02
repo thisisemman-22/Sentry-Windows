@@ -22,7 +22,6 @@ class VehiclesRfidScreen extends ConsumerStatefulWidget {
 }
 
 class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
-  int _subTab = 0;
   String _reqFilter = 'all';
 
   @override
@@ -32,36 +31,30 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
       return const RoleRestrictedPanel(featureName: 'Vehicles & RFID');
     }
 
+    final subTab = ref.watch(vehiclesRfidSubTabProvider).clamp(0, 2);
+    const titles = [
+      'Vehicles',
+      'Vehicle requests',
+      'RFID tags',
+    ];
+    const subtitles = [
+      'Approved vehicles eligible at campus entry and exit gates.',
+      'Review pending student, faculty, and staff vehicle submissions.',
+      'Register, assign, link, or deactivate motorcycle RFID credentials.',
+    ];
+
     return ScreenScaffold(
       children: [
         PageIntro(
-          title: 'Vehicles & RFID',
-          subtitle:
-              'Only vehicles with approved status are eligible at campus gates.',
-          actions: [
-            SegmentTabs(
-              keyPrefix: 'vehicles_rfid_subtab',
-              labels: const [
-                'Vehicles',
-                'Vehicle Requests',
-                'RFID Tags',
-              ],
-              icons: const [
-                Icons.directions_car_outlined,
-                Icons.rule_folder_outlined,
-                Icons.nfc_rounded,
-              ],
-              selected: _subTab,
-              onChanged: (i) => setState(() => _subTab = i),
-            ),
-          ],
+          title: titles[subTab],
+          subtitle: subtitles[subTab],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         SmoothSwitcher(
-          switchKey: _subTab,
+          switchKey: subTab,
           child: ref.watch(appConfigProvider).isReal
-              ? LiveFleet(key: ValueKey(_subTab), tab: _subTab)
-              : switch (_subTab) {
+              ? LiveFleet(key: ValueKey(subTab), tab: subTab)
+              : switch (subTab) {
                   0 => _buildVehiclesTab(context, profile),
                   1 => _buildRequestsTab(context, profile),
                   _ => _buildRfidTab(context, profile),

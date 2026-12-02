@@ -23,7 +23,6 @@ class GuestsScreen extends ConsumerStatefulWidget {
 }
 
 class _GuestsScreenState extends ConsumerState<GuestsScreen> {
-  int _subTab = 0;
   String _statusFilter = 'all';
   String _searchQuery = '';
   String? _feedback;
@@ -50,32 +49,23 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
     }
 
     final ops = ref.watch(desktopOpsControllerProvider);
+    final subTab = ref.watch(guestsSubTabProvider).clamp(0, 2);
+    const titles = [
+      'Visit requests',
+      'Guest accounts',
+      'Overdue & history',
+    ];
+    const subtitles = [
+      'Review incoming guest passes and approve or reject with a reason.',
+      'Manage registered guest portal accounts and password resets.',
+      'Inspect overdue guest vehicles and completed campus stays.',
+    ];
 
     return ScreenScaffold(
       children: [
         PageIntro(
-          title: 'Guests',
-          subtitle: 'Visit approvals and guest accounts.',
-          actions: [
-            SegmentTabs(
-              keyPrefix: 'guests_subtab',
-              labels: const [
-                'Visit Requests',
-                'Guest Accounts',
-                'Overdue & History',
-              ],
-              icons: const [
-                Icons.mark_email_read_outlined,
-                Icons.badge_outlined,
-                Icons.schedule_outlined,
-              ],
-              selected: _subTab,
-              onChanged: (i) => setState(() {
-                _subTab = i;
-                _feedback = null;
-              }),
-            ),
-          ],
+          title: titles[subTab],
+          subtitle: subtitles[subTab],
         ),
         if (_feedback != null) ...[
           const SizedBox(height: 14),
@@ -90,10 +80,10 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
         ],
         const SizedBox(height: 18),
         SmoothSwitcher(
-          switchKey: _subTab,
+          switchKey: subTab,
           child: ref.watch(appConfigProvider).isReal
-              ? LiveGuests(key: ValueKey(_subTab), tab: _subTab)
-              : switch (_subTab) {
+              ? LiveGuests(key: ValueKey(subTab), tab: subTab)
+              : switch (subTab) {
                   0 => _buildVisitRequestsTab(
                       context, ops.guestVisitRequests, profile),
                   1 =>

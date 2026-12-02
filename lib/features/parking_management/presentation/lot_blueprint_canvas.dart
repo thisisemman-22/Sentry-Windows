@@ -24,6 +24,7 @@ class LotBlueprintCanvas extends StatefulWidget {
   final ValueChanged<SpaceDto> onSelectSpace;
   final VoidCallback? onRetryTelemetry;
   final double topInset;
+  final double? preferredHeight;
 
   const LotBlueprintCanvas({
     super.key,
@@ -34,6 +35,7 @@ class LotBlueprintCanvas extends StatefulWidget {
     required this.onSelectSpace,
     this.onRetryTelemetry,
     this.topInset = 24.0,
+    this.preferredHeight,
   });
 
   @override
@@ -166,7 +168,8 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final canvasHeight = constraints.maxWidth < 700 ? 480.0 : 620.0;
+        final canvasHeight = widget.preferredHeight ??
+            (constraints.maxWidth < 700 ? 480.0 : 620.0);
         final legendChips = [
           if (!widget.awaitingTelemetry) ...[
             LegendDot(color: p.ok, label: 'Free'),

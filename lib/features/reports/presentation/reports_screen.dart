@@ -15,6 +15,7 @@ import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../../shared/models/parking_models.dart';
 import '../../../shared/models/spec_2026_models.dart';
 import '../../access_logs/presentation/report_export_dialog.dart';
+import '../data/admin_reports_repository.dart';
 
 typedef _LiveReportQuery = ({
   ContractReportType report,
@@ -59,7 +60,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   String _roleFilter = 'All';
   String _statusFilter = 'All';
   bool _isExporting = false;
-  bool _showFilters = true;
   String? _exportFeedback;
   bool _exportIsError = false;
 
@@ -198,59 +198,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               TextButton.icon(
                 icon: const Icon(Icons.bookmarks_outlined),
                 label: const Text('Saved presets'),
-                onPressed: () {
-                  final repo = ref.read(adminReportsRepositoryProvider);
-                  showRecordInspector(
-                    context,
-                    title: 'Saved presets',
-                    load: repo.listPresets,
-                    content: (ctx, data) => recordList(
-                      data.map((preset) {
-                        final type = ContractReportType.values
-                            .where((r) => r.wireValue == preset.report)
-                            .firstOrNull;
-                        final filters = preset.filters;
-                        final supported = filters.keys.every(
-                                (k) => ['status', 'lot', 'role'].contains(k)) &&
-                            (filters['lot'] == null ||
-                                kCampusParkingLots.any(
-                                    (l) => l.lotCode == filters['lot'])) &&
-                            (filters['role'] == null ||
-                                [
-                                  'student',
-                                  'faculty',
-                                  'staff',
-                                  'guard',
-                                  'guest'
-                                ].contains(filters['role'])) &&
-                            (filters['status'] == null ||
-                                type?.allowedStatuses
-                                        .contains(filters['status']) ==
-                                    true);
-                        return SentryRowTile(
-                          title: preset.name,
-                          subtitle: type?.label ?? preset.report,
-                          onTap: type == null || !supported
-                              ? null
-                              : () {
-                                  Navigator.pop(ctx);
-                                  setState(() {
-                                    _selectedReport = type;
-                                    _statusFilter =
-                                        filters['status']?.toString() ?? 'All';
-                                    _lotFilter =
-                                        filters['lot']?.toString() ?? 'All';
-                                    _roleFilter =
-                                        filters['role']?.toString() ?? 'All';
-                                    _exportFeedback = null;
-                                  });
-                                },
-                        );
-                      }),
-                      empty: 'No saved report presets.',
-                    ),
-                  );
-                },
+                onPressed: () => _openSavedPresetsSheet(
+                  context,
+                  effectiveStatus: effectiveStatus,
+                ),
               ),
             Wrap(
               spacing: 8,
@@ -305,17 +256,57 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ],
         const SizedBox(height: 18),
 
-        // Filter toolbar (visible by default; filters dynamically hide unrelated reports)
+        // Unified filter bar: Report type lives alongside Date range, Lot, Role, and Status
         SentryCard(
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 640;
-                  final selector = SizedBox(
-                    width: wide ? 240 : double.infinity,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                runAlignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    'FILTERS',
+                    style: SentryTheme.eyebrow(color: p.muted),
+                  ),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      StatusPill(
+                        key: const Key('reports_visible_count_pill'),
+                        label:
+                            'Showing ${visibleReports.length} of ${ContractReportType.values.length} reports',
+                        tone: visibleReports.length ==
+                                ContractReportType.values.length
+                            ? PillTone.neutral
+                            : PillTone.crimson,
+                      ),
+                      if (_hasActiveFilters)
+                        TextButton.icon(
+                          key: const Key('reports_reset_filters_btn'),
+                          onPressed: _resetFilters,
+                          icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                          label: const Text('Reset filters'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 220,
                     child: DropdownButtonFormField<ContractReportType?>(
                       key: const Key('report_selector'),
                       initialValue: _selectedReport,
@@ -360,125 +351,53 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       ],
                       onChanged: _selectReport,
                     ),
-                  );
-
-                  final filterActions = Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      StatusPill(
-                        key: const Key('reports_visible_count_pill'),
-                        label:
-                            'Showing ${visibleReports.length} of ${ContractReportType.values.length} reports',
-                        tone: visibleReports.length ==
-                                ContractReportType.values.length
-                            ? PillTone.neutral
-                            : PillTone.crimson,
-                      ),
-                      if (_hasActiveFilters)
-                        TextButton.icon(
-                          key: const Key('reports_reset_filters_btn'),
-                          onPressed: _resetFilters,
-                          icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                          label: const Text('Reset filters'),
-                        ),
-                      OutlinedButton.icon(
-                        key: const Key('report_filters_toggle'),
-                        icon: const Icon(Icons.tune_rounded, size: 17),
-                        label: Text(_showFilters ? 'Hide filters' : 'Filters'),
-                        onPressed: () =>
-                            setState(() => _showFilters = !_showFilters),
-                      ),
-                    ],
-                  );
-
-                  if (!wide) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        selector,
-                        const SizedBox(height: 12),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: filterActions,
-                        ),
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      selector,
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: filterActions,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              if (_showFilters) ...[
-                const SizedBox(height: 14),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 12,
-                    runSpacing: 10,
-                    children: [
-                      _buildDropdownFilter(
-                        key: const Key('report_date_window_dropdown'),
-                        label: 'Date range',
-                        value: _dateWindow,
-                        items: const [
-                          'All dates',
-                          'Today',
-                          'Last 7 Days',
-                          'Last 30 Days',
-                        ],
-                        onChanged: (v) => setState(() => _dateWindow = v),
-                      ),
-                      _buildDropdownFilter(
-                        key: const Key('report_lot_dropdown'),
-                        label: 'Lot',
-                        value: _lotFilter,
-                        items: [
-                          'All',
-                          for (final meta in kCampusParkingLots) meta.lotCode,
-                        ],
-                        onChanged: (v) => setState(() => _lotFilter = v),
-                      ),
-                      _buildDropdownFilter(
-                        key: const Key('report_role_dropdown'),
-                        label: 'Role',
-                        value: _roleFilter,
-                        items: const [
-                          'All',
-                          'student',
-                          'faculty',
-                          'staff',
-                          'guard',
-                          'guest',
-                        ],
-                        onChanged: (v) => setState(() => _roleFilter = v),
-                      ),
-                      if (_selectedReport?.supportsStatusFilter ?? false)
-                        _buildDropdownFilter(
-                          key: const Key('report_status_dropdown'),
-                          label: 'Status',
-                          value: effectiveStatus,
-                          items: statusOptions,
-                          onChanged: (v) => setState(() => _statusFilter = v),
-                        ),
-                    ],
                   ),
-                ),
-              ],
+                  _buildDropdownFilter(
+                    key: const Key('report_date_window_dropdown'),
+                    label: 'Date range',
+                    value: _dateWindow,
+                    items: const [
+                      'All dates',
+                      'Today',
+                      'Last 7 Days',
+                      'Last 30 Days',
+                    ],
+                    onChanged: (v) => setState(() => _dateWindow = v),
+                  ),
+                  _buildDropdownFilter(
+                    key: const Key('report_lot_dropdown'),
+                    label: 'Lot',
+                    value: _lotFilter,
+                    items: [
+                      'All',
+                      for (final meta in kCampusParkingLots) meta.lotCode,
+                    ],
+                    onChanged: (v) => setState(() => _lotFilter = v),
+                  ),
+                  _buildDropdownFilter(
+                    key: const Key('report_role_dropdown'),
+                    label: 'Role',
+                    value: _roleFilter,
+                    items: const [
+                      'All',
+                      'student',
+                      'faculty',
+                      'staff',
+                      'guard',
+                      'guest',
+                    ],
+                    onChanged: (v) => setState(() => _roleFilter = v),
+                  ),
+                  if (_selectedReport?.supportsStatusFilter ?? false)
+                    _buildDropdownFilter(
+                      key: const Key('report_status_dropdown'),
+                      label: 'Status',
+                      value: effectiveStatus,
+                      items: statusOptions,
+                      onChanged: (v) => setState(() => _statusFilter = v),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -542,67 +461,118 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               SectionHeader(
                 title: 'Export history',
                 trailing: isReal
-                    ? TextButton(
-                        onPressed: () {
-                          final repo = ref.read(adminReportsRepositoryProvider);
-                          showRecordInspector(
-                            context,
-                            title: 'Recent exports',
-                            load: () => repo.listExports(limit: 50),
-                            content: (ctx, data) => recordList(
-                              data.map((job) => SentryRowTile(
-                                    title:
-                                        '${job.report} · ${job.format.toUpperCase()}',
-                                    subtitle: job.status,
-                                    actions: [
-                                      if (job.status == 'ready')
-                                        IconButton(
-                                          tooltip: 'Save export',
-                                          icon: const Icon(
-                                              Icons.download_outlined),
-                                          onPressed: () async {
-                                            try {
-                                              final dest =
-                                                  await getSaveLocation(
-                                                suggestedName:
-                                                    'sentry-report.${job.format == 'pdf' ? 'pdf' : 'csv'}',
-                                              );
-                                              if (dest == null) {
-                                                return;
-                                              }
-                                              final response =
-                                                  await repo.downloadExport(
-                                                      job.exportId);
-                                              if (!response.ok ||
-                                                  response.data == null) {
-                                                throw StateError(
-                                                    'Download unavailable');
-                                              }
-                                              await File(dest.path)
-                                                  .writeAsBytes(
-                                                      response.data!);
-                                              if (ctx.mounted) {
-                                                showSentryToast(
-                                                    ctx, 'Report saved');
-                                              }
-                                            } catch (_) {
-                                              if (ctx.mounted) {
-                                                showSentryToast(
-                                                  ctx,
-                                                  'Unable to save report',
-                                                  tone: PillTone.err,
-                                                );
-                                              }
-                                            }
-                                          },
-                                        ),
-                                    ],
-                                  )),
-                              empty: 'No export jobs.',
-                            ),
-                          );
-                        },
-                        child: const Text('Recent exports'),
+                    ? Wrap(
+                        spacing: 4,
+                        children: [
+                          TextButton(
+                            onPressed: () {
+                              final repo =
+                                  ref.read(adminReportsRepositoryProvider);
+                              showRecordInspector(
+                                context,
+                                title: 'Report runs',
+                                load: () => repo.listReportRuns(limit: 50),
+                                content: (ctx, data) {
+                                  final rawRuns =
+                                      data['runs'] ?? data['items'] ?? const [];
+                                  final runs = rawRuns is List
+                                      ? rawRuns
+                                          .whereType<Map>()
+                                          .map(Map<String, dynamic>.from)
+                                          .toList()
+                                      : const <Map<String, dynamic>>[];
+                                  return recordList(
+                                    runs.map((run) {
+                                      final reportName =
+                                          run['report']?.toString() ??
+                                              run['run_id']?.toString() ??
+                                              'Report run';
+                                      final format = run['format']?.toString();
+                                      final status =
+                                          run['status']?.toString() ??
+                                              'completed';
+                                      final created = run['created_at']
+                                          ?.toString();
+                                      return SentryRowTile(
+                                        title: format == null
+                                            ? reportName
+                                            : '$reportName · ${format.toUpperCase()}',
+                                        subtitle: created == null
+                                            ? status
+                                            : '$status · $created',
+                                      );
+                                    }),
+                                    empty: 'No report runs recorded.',
+                                  );
+                                },
+                              );
+                            },
+                            child: const Text('Report runs'),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              final repo =
+                                  ref.read(adminReportsRepositoryProvider);
+                              showRecordInspector(
+                                context,
+                                title: 'Recent exports',
+                                load: () => repo.listExports(limit: 50),
+                                content: (ctx, data) => recordList(
+                                  data.map((job) => SentryRowTile(
+                                        title:
+                                            '${job.report} · ${job.format.toUpperCase()}',
+                                        subtitle: job.status,
+                                        actions: [
+                                          if (job.status == 'ready')
+                                            IconButton(
+                                              tooltip: 'Save export',
+                                              icon: const Icon(
+                                                  Icons.download_outlined),
+                                              onPressed: () async {
+                                                try {
+                                                  final dest =
+                                                      await getSaveLocation(
+                                                    suggestedName:
+                                                        'sentry-report.${job.format == 'pdf' ? 'pdf' : 'csv'}',
+                                                  );
+                                                  if (dest == null) {
+                                                    return;
+                                                  }
+                                                  final response = await repo
+                                                      .downloadExport(
+                                                          job.exportId);
+                                                  if (!response.ok ||
+                                                      response.data == null) {
+                                                    throw StateError(
+                                                        'Download unavailable');
+                                                  }
+                                                  await File(dest.path)
+                                                      .writeAsBytes(
+                                                          response.data!);
+                                                  if (ctx.mounted) {
+                                                    showSentryToast(
+                                                        ctx, 'Report saved');
+                                                  }
+                                                } catch (_) {
+                                                  if (ctx.mounted) {
+                                                    showSentryToast(
+                                                      ctx,
+                                                      'Unable to save report',
+                                                      tone: PillTone.err,
+                                                    );
+                                                  }
+                                                }
+                                              },
+                                            ),
+                                        ],
+                                      )),
+                                  empty: 'No export jobs.',
+                                ),
+                              );
+                            },
+                            child: const Text('Recent exports'),
+                          ),
+                        ],
                       )
                     : null,
                 subtitle: 'CSV and PDF exports generated in this session.',
@@ -927,7 +897,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         key: key,
         initialValue: items.contains(value) ? value : items.first,
         isExpanded: true,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(labelText: label, isDense: true),
         items: [
           for (final item in items)
             DropdownMenuItem(
@@ -1365,5 +1335,232 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           ? 'Saved ${format.toUpperCase()} report to $savedPath (${bytes!.length} bytes).'
           : 'Export cancelled.';
     });
+  }
+
+  Future<void> _openSavedPresetsSheet(
+    BuildContext context, {
+    required String effectiveStatus,
+  }) async {
+    final repo = ref.read(adminReportsRepositoryProvider);
+    final selectedReport = _selectedReport;
+    final currentFilters = <String, dynamic>{
+      if (_lotFilter != 'All') 'lot': _lotFilter,
+      if (_roleFilter != 'All') 'role': _roleFilter,
+      if (selectedReport?.supportsStatusFilter == true &&
+          effectiveStatus != 'All')
+        'status': effectiveStatus,
+    };
+
+    await showDetailsSheet<void>(
+      context,
+      title: 'Saved presets',
+      builder: (_) => _SavedPresetsSheetContent(
+        repo: repo,
+        currentReport: selectedReport,
+        currentFilters: currentFilters,
+        onApply: (type, filters) {
+          setState(() {
+            _selectedReport = type;
+            _statusFilter = filters['status']?.toString() ?? 'All';
+            _lotFilter = filters['lot']?.toString() ?? 'All';
+            _roleFilter = filters['role']?.toString() ?? 'All';
+            _exportFeedback = null;
+          });
+        },
+      ),
+    );
+  }
+}
+
+class _SavedPresetsSheetContent extends StatefulWidget {
+  final AdminReportsRepository repo;
+  final ContractReportType? currentReport;
+  final Map<String, dynamic> currentFilters;
+  final void Function(ContractReportType type, Map<String, dynamic> filters)
+      onApply;
+
+  const _SavedPresetsSheetContent({
+    required this.repo,
+    required this.currentReport,
+    required this.currentFilters,
+    required this.onApply,
+  });
+
+  @override
+  State<_SavedPresetsSheetContent> createState() =>
+      _SavedPresetsSheetContentState();
+}
+
+class _SavedPresetsSheetContentState extends State<_SavedPresetsSheetContent> {
+  late Future<ApiEnvelope<List<AdminReportPresetDto>>> _future =
+      widget.repo.listPresets();
+  bool _busy = false;
+
+  void _reload() {
+    setState(() {
+      _future = widget.repo.listPresets();
+    });
+  }
+
+  Future<void> _saveCurrentPreset() async {
+    final report = widget.currentReport ?? ContractReportType.parking;
+    final nameCtrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Save report preset'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Saves ${report.label} with active filters (${widget.currentFilters.isEmpty ? 'none' : widget.currentFilters.entries.map((e) => '${e.key}: ${e.value}').join(', ')}).',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Preset name',
+                hintText: 'e.g. Morning Lot B1 check',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, nameCtrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (name == null || name.isEmpty || !mounted) return;
+
+    setState(() => _busy = true);
+    final res = await widget.repo.createPreset(
+      AdminReportPresetCreateRequest(
+        name: name,
+        report: report.wireValue,
+        filters: widget.currentFilters,
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!res.ok) {
+      showSentryToast(
+        context,
+        res.error?.message ?? 'Unable to save preset',
+        tone: PillTone.err,
+      );
+      return;
+    }
+    showSentryToast(context, 'Preset "$name" saved', tone: PillTone.ok);
+    _reload();
+  }
+
+  Future<void> _deletePreset(AdminReportPresetDto preset) async {
+    setState(() => _busy = true);
+    final res = await widget.repo.deletePreset(preset.presetId);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!res.ok) {
+      showSentryToast(
+        context,
+        res.error?.message ?? 'Unable to delete preset',
+        tone: PillTone.err,
+      );
+      return;
+    }
+    showSentryToast(context, 'Preset deleted');
+    _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.tonalIcon(
+            onPressed: _busy ? null : _saveCurrentPreset,
+            icon: const Icon(Icons.bookmark_add_outlined, size: 17),
+            label: Text(
+              widget.currentReport == null
+                  ? 'Save (${ContractReportType.parking.label})'
+                  : 'Save current preset',
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        FutureBuilder<ApiEnvelope<List<AdminReportPresetDto>>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const LinearProgressIndicator(
+                semanticsLabel: 'Loading presets',
+              );
+            }
+            final response = snapshot.data;
+            final data = response?.data;
+            if (response?.ok != true || data == null) {
+              return EmptyState(
+                icon: Icons.cloud_off_outlined,
+                title: 'Presets unavailable',
+                message: response?.error?.message ??
+                    'Check the connection and try again.',
+                action: OutlinedButton(
+                  onPressed: _reload,
+                  child: const Text('Retry'),
+                ),
+              );
+            }
+            return recordList(
+              data.map((preset) {
+                final type = ContractReportType.values
+                    .where((r) => r.wireValue == preset.report)
+                    .firstOrNull;
+                final filters = preset.filters;
+                final supported = filters.keys
+                        .every((k) => ['status', 'lot', 'role'].contains(k)) &&
+                    (filters['lot'] == null ||
+                        kCampusParkingLots
+                            .any((l) => l.lotCode == filters['lot'])) &&
+                    (filters['role'] == null ||
+                        ['student', 'faculty', 'staff', 'guard', 'guest']
+                            .contains(filters['role'])) &&
+                    (filters['status'] == null ||
+                        type?.allowedStatuses.contains(filters['status']) ==
+                            true);
+                return SentryRowTile(
+                  title: preset.name,
+                  subtitle: type?.label ?? preset.report,
+                  onTap: type == null || !supported
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          widget.onApply(type, filters);
+                        },
+                  actions: [
+                    IconButton(
+                      tooltip: 'Delete preset',
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: _busy ? null : () => _deletePreset(preset),
+                    ),
+                  ],
+                );
+              }),
+              empty: 'No saved report presets.',
+            );
+          },
+        ),
+      ],
+    );
   }
 }

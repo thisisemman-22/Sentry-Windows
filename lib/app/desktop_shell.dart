@@ -236,7 +236,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 // Sidebar
 // ---------------------------------------------------------------------------
 
-class _Sidebar extends ConsumerWidget {
+class _Sidebar extends ConsumerStatefulWidget {
   final bool collapsed;
   final bool floating;
   final DesktopNavTab activeTab;
@@ -254,14 +254,48 @@ class _Sidebar extends ConsumerWidget {
   static final ThemeData _railTheme = SentryTheme.dark();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => KeyedSubtree(
-        key: floating ? const Key('floating_sidebar_rail') : null,
+  ConsumerState<_Sidebar> createState() => _SidebarState();
+}
+
+class _SidebarState extends ConsumerState<_Sidebar> {
+  final Set<DesktopNavTab> _expandedTabs = <DesktopNavTab>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _expandedTabs.add(widget.activeTab);
+  }
+
+  @override
+  void didUpdateWidget(covariant _Sidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeTab != widget.activeTab) {
+      _expandedTabs.add(widget.activeTab);
+    }
+  }
+
+  static bool _hasSubmenu(DesktopNavTab tab, UserRole role) {
+    if (!role.isAdmin) return false;
+    return switch (tab) {
+      DesktopNavTab.users ||
+      DesktopNavTab.vehiclesRfid ||
+      DesktopNavTab.parking ||
+      DesktopNavTab.guests ||
+      DesktopNavTab.monitoring =>
+        true,
+      _ => false,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) => KeyedSubtree(
+        key: widget.floating ? const Key('floating_sidebar_rail') : null,
         child: Theme(
-            data: _railTheme,
-            child: Builder(builder: (ctx) => _buildRail(ctx, ref))),
+            data: _Sidebar._railTheme,
+            child: Builder(builder: (ctx) => _buildRail(ctx))),
       );
 
-  Widget _buildRail(BuildContext context, WidgetRef ref) {
+  Widget _buildRail(BuildContext context) {
     final p = SentryPalette.of(context);
     final authState = ref.watch(authControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
@@ -274,10 +308,153 @@ class _Sidebar extends ConsumerWidget {
         .watch(sentryScenarioProvider.select((s) => s.computeDashboardKpis()));
     final overdueGuestCount = ref.watch(desktopOpsControllerProvider.select(
         (o) => o.guestVisitRequests.where((g) => g.isOverdue()).length));
-    final width = collapsed ? 72.0 : 212.0;
+    final collapsed = widget.collapsed;
+    final activeTab = widget.activeTab;
+    final width = collapsed ? 72.0 : 230.0;
     final railColor = themeMode == ThemeMode.dark
         ? const Color(0xff151518)
         : const Color(0xff292a2d);
+
+    void selectSubItem({
+      required DesktopNavTab parent,
+      required VoidCallback applyState,
+    }) {
+      applyState();
+      _expandedTabs.add(parent);
+      widget.onSelect(parent);
+    }
+
+    List<Widget> buildSubmenuItems(DesktopNavTab tab) {
+      if (collapsed || !profile.role.isAdmin || !_expandedTabs.contains(tab)) {
+        return const [];
+      }
+      final usersSub = ref.watch(usersSubTabProvider);
+      final vehiclesSub = ref.watch(vehiclesRfidSubTabProvider);
+      final guestsSub = ref.watch(guestsSubTabProvider);
+      final monitoringSub = ref.watch(monitoringSubTabProvider);
+      final parkingLot = ref.watch(selectedParkingLotProvider);
+
+      return switch (tab) {
+        DesktopNavTab.users => [
+            for (final item in const [
+              (0, 'Directory'),
+              (1, 'Register User'),
+              (2, 'Face Enrollment'),
+              (3, 'OTP & Activation'),
+            ])
+              _NavSubItem(
+                key: Key('users_subtab_${item.$1}'),
+                label: item.$2,
+                selected:
+                    activeTab == DesktopNavTab.users && usersSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.users,
+                  applyState: () =>
+                      ref.read(usersSubTabProvider.notifier).state = item.$1,
+                ),
+              ),
+          ],
+        DesktopNavTab.vehiclesRfid => [
+            for (final item in const [
+              (0, 'Vehicles'),
+              (1, 'Vehicle Requests'),
+              (2, 'RFID Tags'),
+            ])
+              _NavSubItem(
+                key: Key('vehicles_rfid_subtab_${item.$1}'),
+                label: item.$2,
+                selected: activeTab == DesktopNavTab.vehiclesRfid &&
+                    vehiclesSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.vehiclesRfid,
+                  applyState: () => ref
+                      .read(vehiclesRfidSubTabProvider.notifier)
+                      .state = item.$1,
+                ),
+              ),
+          ],
+        DesktopNavTab.parking => [
+            _NavSubItem(
+              key: const Key('parking_subtab_map'),
+              label: 'Parking Map',
+              selected: activeTab == DesktopNavTab.parking &&
+                  parkingLot != 'MATRIX' &&
+                  parkingLot != 'RULES',
+              onTap: () => selectSubItem(
+                parent: DesktopNavTab.parking,
+                applyState: () {
+                  ref.read(selectedParkingLotProvider.notifier).state =
+                      ref.read(lastParkingMapLotProvider);
+                },
+              ),
+            ),
+            _NavSubItem(
+              key: const Key('parking_tab_MATRIX'),
+              label: 'Building Routing',
+              selected:
+                  activeTab == DesktopNavTab.parking && parkingLot == 'MATRIX',
+              onTap: () => selectSubItem(
+                parent: DesktopNavTab.parking,
+                applyState: () =>
+                    ref.read(selectedParkingLotProvider.notifier).state =
+                        'MATRIX',
+              ),
+            ),
+            _NavSubItem(
+              key: const Key('parking_tab_RULES'),
+              label: 'Parking Rules',
+              selected:
+                  activeTab == DesktopNavTab.parking && parkingLot == 'RULES',
+              onTap: () => selectSubItem(
+                parent: DesktopNavTab.parking,
+                applyState: () =>
+                    ref.read(selectedParkingLotProvider.notifier).state =
+                        'RULES',
+              ),
+            ),
+          ],
+        DesktopNavTab.guests => [
+            for (final item in const [
+              (0, 'Visit Requests'),
+              (1, 'Guest Accounts'),
+              (2, 'Overdue & History'),
+            ])
+              _NavSubItem(
+                key: Key('guests_subtab_${item.$1}'),
+                label: item.$2,
+                selected:
+                    activeTab == DesktopNavTab.guests && guestsSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.guests,
+                  applyState: () =>
+                      ref.read(guestsSubTabProvider.notifier).state = item.$1,
+                ),
+              ),
+          ],
+        DesktopNavTab.monitoring => [
+            for (final item in const [
+              (0, 'Live Gates'),
+              (1, 'Review Cases'),
+              (2, 'Entries & Exits'),
+              (3, 'Cameras & Devices'),
+              (4, 'Guard Accounts'),
+            ])
+              _NavSubItem(
+                key: Key('monitoring_subtab_${item.$1}'),
+                label: item.$2,
+                selected: activeTab == DesktopNavTab.monitoring &&
+                    monitoringSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.monitoring,
+                  applyState: () => ref
+                      .read(monitoringSubTabProvider.notifier)
+                      .state = item.$1,
+                ),
+              ),
+          ],
+        _ => const [],
+      };
+    }
 
     return AnimatedContainer(
       duration: SentryMotion.of(context, SentryMotion.medium),
@@ -341,31 +518,86 @@ class _Sidebar extends ConsumerWidget {
                       children: [
                         for (var i = 0; i < visibleTabs.length; i++) ...[
                           if (i > 0) const SizedBox(height: 2),
-                          _NavItem(
-                            key: Key('nav_tab_${visibleTabs[i].name}'),
-                            tab: visibleTabs[i],
-                            shortcutNumber: i + 1,
-                            selected: visibleTabs[i] == activeTab,
-                            collapsed: collapsed,
-                            locked: false,
-                            badge: switch (visibleTabs[i]) {
-                              DesktopNavTab.monitoring =>
-                                kpis.activeHoldsAwaitingPassageCount +
-                                    kpis.pendingGuardReviewsCount,
-                              DesktopNavTab.guardReviewQueue =>
-                                kpis.pendingGuardReviewsCount,
-                              DesktopNavTab.guardOverdueGuests =>
-                                overdueGuestCount,
-                              _ => 0,
-                            },
-                            badgeTone: visibleTabs[i] ==
-                                    DesktopNavTab.guardOverdueGuests
-                                ? PillTone.warn
-                                : (kpis.pendingGuardReviewsCount > 0
-                                    ? PillTone.err
-                                    : PillTone.warn),
-                            onTap: () => onSelect(visibleTabs[i]),
-                          ),
+                          Builder(builder: (context) {
+                            final tab = visibleTabs[i];
+                            final hasSub = _hasSubmenu(tab, profile.role);
+                            final expanded =
+                                hasSub && _expandedTabs.contains(tab);
+                            final subWidgets = buildSubmenuItems(tab);
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _NavItem(
+                                  key: Key('nav_tab_${tab.name}'),
+                                  tab: tab,
+                                  shortcutNumber: i + 1,
+                                  selected: tab == activeTab,
+                                  collapsed: collapsed,
+                                  locked: false,
+                                  hasSubmenu: hasSub,
+                                  submenuExpanded: expanded,
+                                  badge: switch (tab) {
+                                    DesktopNavTab.monitoring =>
+                                      kpis.activeHoldsAwaitingPassageCount +
+                                          kpis.pendingGuardReviewsCount,
+                                    DesktopNavTab.guardReviewQueue =>
+                                      kpis.pendingGuardReviewsCount,
+                                    DesktopNavTab.guardOverdueGuests =>
+                                      overdueGuestCount,
+                                    _ => 0,
+                                  },
+                                  badgeTone: tab ==
+                                          DesktopNavTab.guardOverdueGuests
+                                      ? PillTone.warn
+                                      : (kpis.pendingGuardReviewsCount > 0
+                                          ? PillTone.err
+                                          : PillTone.warn),
+                                  onTap: () {
+                                    if (activeTab == tab &&
+                                        hasSub &&
+                                        !collapsed) {
+                                      setState(() {
+                                        if (_expandedTabs.contains(tab)) {
+                                          _expandedTabs.remove(tab);
+                                        } else {
+                                          _expandedTabs.add(tab);
+                                        }
+                                      });
+                                      return;
+                                    }
+                                    if (hasSub) {
+                                      setState(() => _expandedTabs.add(tab));
+                                    }
+                                    widget.onSelect(tab);
+                                  },
+                                ),
+                                if (subWidgets.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 20,
+                                      top: 2,
+                                      bottom: 6,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.only(left: 10),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          left: BorderSide(
+                                            color: p.line,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: subWidgets,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          }),
                         ],
                       ],
                     ),
@@ -384,13 +616,13 @@ class _Sidebar extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            key: floating
+                            key: widget.floating
                                 ? const Key('sidebar_theme_toggle')
                                 : null,
                             tooltip: themeMode == ThemeMode.dark
                                 ? 'Light mode (Ctrl+Shift+L)'
                                 : 'OLED Dark mode (Ctrl+Shift+L)',
-                            onPressed: onToggleTheme,
+                            onPressed: widget.onToggleTheme,
                             icon: Icon(
                               themeMode == ThemeMode.dark
                                   ? Icons.light_mode_outlined
@@ -399,7 +631,7 @@ class _Sidebar extends ConsumerWidget {
                               color: p.slate,
                             ),
                           ),
-                          if (floating)
+                          if (widget.floating)
                             IconButton(
                               key: const Key('sidebar_collapse_toggle'),
                               tooltip: 'Expand sidebar (Ctrl+B)',
@@ -429,10 +661,10 @@ class _Sidebar extends ConsumerWidget {
                                 child: Material(
                                   color: Colors.transparent,
                                   child: InkWell(
-                                    key: floating
+                                    key: widget.floating
                                         ? const Key('sidebar_theme_toggle')
                                         : null,
-                                    onTap: onToggleTheme,
+                                    onTap: widget.onToggleTheme,
                                     borderRadius: BorderRadius.circular(12),
                                     child: AnimatedContainer(
                                       duration: SentryMotion.of(context,
@@ -491,7 +723,7 @@ class _Sidebar extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          if (floating) ...[
+                          if (widget.floating) ...[
                             const SizedBox(width: 6),
                             IconButton(
                               key: const Key('sidebar_collapse_toggle'),
@@ -658,6 +890,8 @@ class _NavItem extends StatefulWidget {
   final bool selected;
   final bool collapsed;
   final bool locked;
+  final bool hasSubmenu;
+  final bool submenuExpanded;
   final int badge;
   final PillTone badgeTone;
   final VoidCallback onTap;
@@ -669,6 +903,8 @@ class _NavItem extends StatefulWidget {
     required this.selected,
     required this.collapsed,
     required this.locked,
+    this.hasSubmenu = false,
+    this.submenuExpanded = false,
     required this.badge,
     required this.badgeTone,
     required this.onTap,
@@ -803,6 +1039,19 @@ class _NavItemState extends State<_NavItem> {
                               size: 16,
                               color: textColor.withValues(alpha: 0.7)),
                         if (badge != null) badge,
+                        if (widget.hasSubmenu) ...[
+                          const SizedBox(width: 4),
+                          AnimatedRotation(
+                            turns: widget.submenuExpanded ? 0.5 : 0.0,
+                            duration: SentryMotion.of(
+                                context, const Duration(milliseconds: 180)),
+                            child: Icon(
+                              Icons.expand_more_rounded,
+                              size: 16,
+                              color: textColor.withValues(alpha: 0.72),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
             ),
@@ -819,6 +1068,68 @@ class _NavItemState extends State<_NavItem> {
         waitDuration: const Duration(milliseconds: 700),
         preferBelow: false,
         child: item,
+      ),
+    );
+  }
+}
+
+class _NavSubItem extends StatefulWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavSubItem({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_NavSubItem> createState() => _NavSubItemState();
+}
+
+class _NavSubItemState extends State<_NavSubItem> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    final sel = widget.selected;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: AnimatedContainer(
+              duration:
+                  SentryMotion.of(context, const Duration(milliseconds: 150)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: sel
+                    ? SentryColors.crimson.withValues(alpha: 0.18)
+                    : (_hover ? p.subtle : Colors.transparent),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                  color: sel ? Colors.white : (_hover ? p.text : p.slate),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1054,6 +1365,29 @@ class _TopBar extends ConsumerWidget {
     final screenW = MediaQuery.sizeOf(context).width;
     final wide = screenW >= 1180;
     final horizontalPad = isMobile ? 16.0 : (screenW < 1320 ? 24.0 : 32.0);
+    final usersSub = ref.watch(usersSubTabProvider).clamp(0, 3);
+    final vehiclesSub = ref.watch(vehiclesRfidSubTabProvider).clamp(0, 2);
+    final guestsSub = ref.watch(guestsSubTabProvider).clamp(0, 2);
+    final monitoringSub = ref.watch(monitoringSubTabProvider).clamp(0, 4);
+    final parkingLot = ref.watch(selectedParkingLotProvider);
+    final breadcrumbTitle = !role.isAdmin
+        ? activeTab.title
+        : switch (activeTab) {
+            DesktopNavTab.users =>
+              'Users  /  ${const ['Directory', 'Register User', 'Face Enrollment', 'OTP & Activation'][usersSub]}',
+            DesktopNavTab.vehiclesRfid =>
+              'Vehicles & RFID  /  ${const ['Vehicles', 'Vehicle Requests', 'RFID Tags'][vehiclesSub]}',
+            DesktopNavTab.parking => parkingLot == 'MATRIX'
+                ? 'Parking  /  Building Routing'
+                : (parkingLot == 'RULES'
+                    ? 'Parking  /  Parking Rules'
+                    : 'Parking  /  Map ($parkingLot)'),
+            DesktopNavTab.guests =>
+              'Guests  /  ${const ['Visit Requests', 'Guest Accounts', 'Overdue & History'][guestsSub]}',
+            DesktopNavTab.monitoring =>
+              'Monitoring  /  ${const ['Live Gates', 'Review Cases', 'Entries & Exits', 'Cameras & Devices', 'Guard Accounts'][monitoringSub]}',
+            _ => activeTab.title,
+          };
 
     return Container(
       height: 56,
@@ -1077,12 +1411,17 @@ class _TopBar extends ConsumerWidget {
                 ),
                 const SizedBox(width: 4),
               ] else ...[
-                Text(
-                  activeTab.title,
-                  style: SentryTheme.display(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: p.text,
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: wide ? 340 : 210),
+                  child: Text(
+                    breadcrumbTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SentryTheme.display(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.text,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),

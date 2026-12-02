@@ -5,6 +5,7 @@ import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/plate_badge.dart';
+import '../../../core/widgets/ui/record_inspector.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
 
@@ -68,6 +69,67 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
     }
   }
 
+  Future<void> _openRfidRequests() async {
+    await showDetailsSheet<void>(
+      context,
+      title: 'RFID tag requests',
+      builder: (_) => _RfidRequestsSheet(
+        onChanged: () => ref.invalidate(_records),
+      ),
+    );
+  }
+
+  Future<void> _activateTag(AdminRfidCredentialDto tag) async {
+    final res = await ref
+        .read(adminVehiclesRfidRepositoryProvider)
+        .activateRfidCredential(tag.credentialId);
+    if (!mounted) {
+      return;
+    }
+    if (res.ok) {
+      ref.invalidate(_records);
+      showSentryToast(context, 'RFID tag activated', tone: PillTone.ok);
+    } else {
+      showSentryToast(
+        context,
+        res.error?.message ?? 'Unable to activate RFID tag',
+        tone: PillTone.err,
+      );
+    }
+  }
+
+  Future<void> _openTagActivity(AdminRfidCredentialDto tag) async {
+    final repo = ref.read(adminVehiclesRfidRepositoryProvider);
+    await showRecordInspector<Map<String, dynamic>>(
+      context,
+      title: 'Tag activity · ${tag.rfidUid}',
+      load: () => repo.getRfidActivity(tag.credentialId, limit: 50),
+      content: (ctx, data) {
+        final rawEvents =
+            data['events'] ?? data['activity'] ?? data['items'] ?? const [];
+        final rows = rawEvents is List
+            ? rawEvents
+                .whereType<Map>()
+                .map(Map<String, dynamic>.from)
+                .toList()
+            : const <Map<String, dynamic>>[];
+        return recordList(
+          rows.map(
+            (e) => SentryRowTile(
+              title: (e['event_type'] ?? e['action'] ?? 'Tag event').toString(),
+              subtitle: [
+                if (e['occurred_at'] != null) e['occurred_at'].toString(),
+                if (e['reason'] != null) e['reason'].toString(),
+                if (e['gate_id'] != null) e['gate_id'].toString(),
+              ].join(' · '),
+            ),
+          ),
+          empty: 'No RFID tag activity recorded.',
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
@@ -92,12 +154,24 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
             ][widget.tab],
             trailing: widget.tab == 1
                 ? null
-                : FilledButton.icon(
-                    onPressed: () =>
-                        _open(widget.tab == 0 ? 'Add vehicle' : 'Register tag'),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(
-                        widget.tab == 0 ? 'Add vehicle' : 'Register tag'),
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (widget.tab == 2)
+                        OutlinedButton.icon(
+                          onPressed: _openRfidRequests,
+                          icon: const Icon(Icons.inbox_outlined, size: 17),
+                          label: const Text('RFID requests'),
+                        ),
+                      FilledButton.icon(
+                        onPressed: () => _open(
+                            widget.tab == 0 ? 'Add vehicle' : 'Register tag'),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(
+                            widget.tab == 0 ? 'Add vehicle' : 'Register tag'),
+                      ),
+                    ],
                   ),
           ),
           const SizedBox(height: 16),
@@ -166,7 +240,11 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
                         _menu(
                           widget.tab == 1
                               ? ['Approve', 'Reject']
-                              : ['Edit vehicle', 'Deactivate vehicle'],
+                              : [
+                                  'Edit vehicle',
+                                  'Transfer vehicle',
+                                  'Deactivate vehicle',
+                                ],
                           (a) => _open(a, vehicle: d.vehicles[i]),
                         ),
                       ],
@@ -205,8 +283,24 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
                       ],
                       actions: [
                         _menu(
-                          ['Assign tag', 'Replace tag', 'Deactivate tag'],
-                          (a) => _open(a, tag: d.tags[i]),
+                          [
+                            'Assign tag',
+                            'Link vehicle',
+                            if (d.tags[i].status != 'active') 'Activate tag',
+                            'Replace tag',
+                            'Deactivate tag',
+                            'Tag activity',
+                          ],
+                          (a) {
+                            final tag = d.tags[i];
+                            if (a == 'Activate tag') {
+                              _activateTag(tag);
+                            } else if (a == 'Tag activity') {
+                              _openTagActivity(tag);
+                            } else {
+                              _open(a, tag: tag);
+                            }
+                          },
                         ),
                       ],
                     ),
@@ -267,7 +361,8 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
   String? userId, error;
   String uid = '', reason = '', kind = 'lost';
   late String plate = widget.vehicle?.plate ?? '',
-      type = widget.vehicle?.vehicleType ?? 'car';
+      type = widget.vehicle?.vehicleType ?? 'car',
+      linkedVehicleId = widget.tag?.vehicleId ?? '';
   bool busy = false;
   Future<void> _save() async {
     if (busy) {
@@ -286,6 +381,13 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
             vehicleId: v!.vehicleId, reason: reason.trim()),
         'Deactivate vehicle' => await repo.deactivateVehicle(
             vehicleId: v!.vehicleId, reason: reason.trim()),
+        'Transfer vehicle' => await repo.transferVehicle(
+            vehicleId: v!.vehicleId,
+            request: AdminVehicleTransferRequest(
+              ownerUserId: userId!,
+              reason: reason.trim(),
+            ),
+          ),
         'Edit vehicle' => await repo.updateVehicle(
             vehicleId: v!.vehicleId,
             request: AdminVehicleUpdateRequest(
@@ -303,6 +405,11 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
             AdminRfidRegisterRequest(userId: userId!, rfidUid: uid.trim())),
         'Assign tag' => await repo.assignRfidCredential(
             credentialId: t!.credentialId, userId: userId!),
+        'Link vehicle' => await repo.linkRfidVehicle(
+            credentialId: t!.credentialId,
+            vehicleId:
+                linkedVehicleId.trim().isEmpty ? null : linkedVehicleId.trim(),
+          ),
         'Replace tag' => await repo.replaceRfidCredential(
             credentialId: t!.credentialId,
             request: AdminRfidReplaceRequest(rfidUid: uid.trim(), kind: kind)),
@@ -332,12 +439,18 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
   @override
   Widget build(BuildContext context) {
     final a = widget.action;
-    final person = ['Assign tag', 'Register tag', 'Add vehicle'].contains(a);
+    final person = [
+      'Assign tag',
+      'Register tag',
+      'Add vehicle',
+      'Transfer vehicle',
+    ].contains(a);
     final vehicle = a == 'Add vehicle' || a == 'Edit vehicle';
     final needsUid = a == 'Register tag' ||
         a == 'Replace tag' ||
         (a == 'Add vehicle' && type == 'motorcycle');
-    final needsReason = a.startsWith('Deactivate') || a == 'Reject';
+    final needsReason =
+        a.startsWith('Deactivate') || a == 'Reject' || a == 'Transfer vehicle';
     final valid = (!person || userId != null) &&
         (!needsUid || uid.trim().isNotEmpty) &&
         (!needsReason || reason.trim().isNotEmpty) &&
@@ -396,6 +509,14 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
                         labelText:
                             needsUid ? 'RFID UID' : 'RFID UID (optional)'),
                     onChanged: (v) => setState(() => uid = v)),
+              if (a == 'Link vehicle')
+                TextFormField(
+                  initialValue: linkedVehicleId,
+                  decoration: const InputDecoration(
+                    labelText: 'Vehicle ID (leave blank to unlink)',
+                  ),
+                  onChanged: (v) => setState(() => linkedVehicleId = v),
+                ),
               if (a == 'Replace tag')
                 DropdownButtonFormField<String>(
                     initialValue: kind,
@@ -418,5 +539,162 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
               child: const Text('Cancel')),
           FilledButton(onPressed: valid && !busy ? _save : null, child: Text(a))
         ]);
+  }
+}
+
+class _RfidRequestsSheet extends ConsumerStatefulWidget {
+  final VoidCallback onChanged;
+
+  const _RfidRequestsSheet({required this.onChanged});
+
+  @override
+  ConsumerState<_RfidRequestsSheet> createState() => _RfidRequestsSheetState();
+}
+
+class _RfidRequestsSheetState extends ConsumerState<_RfidRequestsSheet> {
+  late Future<ApiEnvelope<AdminRfidRequestsListDto>> _future =
+      ref.read(adminVehiclesRfidRepositoryProvider).listRfidRequests(limit: 50);
+  bool _busy = false;
+
+  void _reload() {
+    setState(() {
+      _future = ref
+          .read(adminVehiclesRfidRepositoryProvider)
+          .listRfidRequests(limit: 50);
+    });
+  }
+
+  Future<void> _closeRequest(AdminRfidRequestDto req) async {
+    var status = 'fulfilled';
+    var resolution = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: Text('Close RFID request · ${req.kind}'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: status,
+                  decoration: const InputDecoration(labelText: 'Resolution status'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'fulfilled',
+                      child: Text('Fulfilled'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'rejected',
+                      child: Text('Rejected'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) update(() => status = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Resolution note'),
+                  onChanged: (v) => update(() => resolution = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: resolution.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(ctx, true),
+              child: const Text('Close request'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || resolution.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    final res =
+        await ref.read(adminVehiclesRfidRepositoryProvider).closeRfidRequest(
+              requestId: req.requestId,
+              request: AdminRfidCloseRequest(
+                status: status,
+                resolution: resolution.trim(),
+              ),
+            );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _busy = false);
+    if (res.ok) {
+      showSentryToast(context, 'RFID request closed', tone: PillTone.ok);
+      widget.onChanged();
+      _reload();
+    } else {
+      showSentryToast(
+        context,
+        res.error?.message ?? 'Unable to close request',
+        tone: PillTone.err,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ApiEnvelope<AdminRfidRequestsListDto>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const LinearProgressIndicator(
+            semanticsLabel: 'Loading RFID requests',
+          );
+        }
+        final response = snapshot.data;
+        final data = response?.data;
+        if (response?.ok != true || data == null) {
+          return EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: 'RFID requests unavailable',
+            message: response?.error?.message ??
+                'Check the connection and try again.',
+            action: OutlinedButton(
+              onPressed: _reload,
+              child: const Text('Retry'),
+            ),
+          );
+        }
+        return recordList(
+          data.requests.map((req) {
+            final isOpen = req.status == 'open';
+            return SentryRowTile(
+              title: '${req.kind} · ${req.universityId ?? req.userId}',
+              subtitle: req.note ?? req.resolution ?? req.status,
+              badges: [
+                StatusPill(
+                  label: req.status,
+                  tone: isOpen ? PillTone.warn : PillTone.neutral,
+                ),
+              ],
+              actions: [
+                if (isOpen)
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _closeRequest(req),
+                    child: const Text('Close'),
+                  ),
+              ],
+            );
+          }),
+          empty: 'No RFID tag requests.',
+        );
+      },
+    );
   }
 }

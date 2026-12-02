@@ -4,6 +4,7 @@ import 'package:campus_parking_desktop/core/network/secure_session_store.dart';
 import 'package:campus_parking_desktop/features/monitoring/data/admin_monitoring_repository.dart';
 import 'package:campus_parking_desktop/features/overview/presentation/overview_screen.dart';
 import 'package:campus_parking_desktop/features/parking_management/data/parking_repository.dart';
+import 'package:campus_parking_desktop/features/parking_management/presentation/lot_blueprint_canvas.dart';
 import 'package:campus_parking_desktop/shared/fixtures/synthetic_fixtures.dart';
 import 'package:campus_parking_desktop/shared/models/auth_models.dart';
 import 'package:campus_parking_desktop/shared/models/contract_1_1_0_models.dart';
@@ -73,7 +74,10 @@ void main() {
         findsOneWidget);
     await tester.tap(find.byKey(const Key('tactical_lot_B4')));
     await tester.pumpAndSettle();
-    expect(find.text('Bay details (27)'), findsOneWidget);
+    expect(find.byType(LotBlueprintCanvas), findsOneWidget);
+    expect(find.byKey(const Key('bay_card_B4-L1')), findsOneWidget);
+    expect(find.byKey(const Key('overview_drawer_open_full_map_btn')),
+        findsOneWidget);
     await tester.tap(find.byTooltip('Close (Esc)'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('directory_B5')).hitTestable(), findsOneWidget);

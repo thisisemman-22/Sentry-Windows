@@ -4,6 +4,7 @@ import 'package:campus_parking_desktop/app/providers.dart';
 import 'package:campus_parking_desktop/core/config/app_config.dart';
 import 'package:campus_parking_desktop/core/config/roster_mode.dart';
 import 'package:campus_parking_desktop/core/network/secure_session_store.dart';
+import 'package:campus_parking_desktop/features/parking_management/presentation/lot_blueprint_canvas.dart';
 import 'package:campus_parking_desktop/shared/fixtures/synthetic_fixtures.dart';
 import 'package:campus_parking_desktop/shared/models/auth_models.dart';
 import 'package:flutter/material.dart';
@@ -91,10 +92,10 @@ void main() {
       expect(find.text('Bay details'), findsNothing);
       await tester.tap(find.byKey(const Key('tactical_lot_B2')));
       await settle(tester);
-      expect(find.byKey(const Key('expand_bays_B2')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('expand_bays_B2')));
-      await settle(tester);
-      expect(find.text('B2-M5'), findsOneWidget);
+      expect(find.byType(LotBlueprintCanvas), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B2-M5')), findsOneWidget);
+      expect(find.byKey(const Key('overview_drawer_open_full_map_btn')),
+          findsOneWidget);
       await tester.tap(find.byTooltip('Close (Esc)'));
       await settle(tester);
       expect(find.text('Campus overview'), findsOneWidget);

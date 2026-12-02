@@ -95,35 +95,19 @@ class _ParkingManagementScreenState
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final meta in kCampusParkingLots) ...[
+            for (var i = 0; i < kCampusParkingLots.length; i++) ...[
+              if (i > 0) const SizedBox(width: 4),
               _LotTabPill(
-                key: Key('parking_tab_${meta.lotCode}'),
-                label: _tabLabelFor(meta, sysState.spaces),
-                selected: selectedTab == meta.lotCode,
+                key: Key('parking_tab_${kCampusParkingLots[i].lotCode}'),
+                label: _tabLabelFor(kCampusParkingLots[i], sysState.spaces),
+                selected: selectedTab == kCampusParkingLots[i].lotCode,
                 onTap: () {
-                  ref.read(selectedParkingLotProvider.notifier).state =
-                      meta.lotCode;
+                  final lot = kCampusParkingLots[i].lotCode;
+                  ref.read(lastParkingMapLotProvider.notifier).state = lot;
+                  ref.read(selectedParkingLotProvider.notifier).state = lot;
                 },
               ),
-              const SizedBox(width: 4),
             ],
-            _LotTabPill(
-              key: const Key('parking_tab_MATRIX'),
-              label: 'Building routing',
-              selected: selectedTab == 'MATRIX',
-              onTap: () {
-                ref.read(selectedParkingLotProvider.notifier).state = 'MATRIX';
-              },
-            ),
-            const SizedBox(width: 4),
-            _LotTabPill(
-              key: const Key('parking_tab_RULES'),
-              label: 'Parking Rules',
-              selected: selectedTab == 'RULES',
-              onTap: () {
-                ref.read(selectedParkingLotProvider.notifier).state = 'RULES';
-              },
-            ),
           ],
         ),
       ),
@@ -132,9 +116,19 @@ class _ParkingManagementScreenState
     return ScreenScaffold(
       children: [
         PageIntro(
-          title: 'Parking map',
+          title: isMatrix
+              ? 'Building routing'
+              : (isRules ? 'Parking rules' : 'Parking map'),
           actions: [
             if (isAdmin && config.isReal) ...[
+              OutlinedButton.icon(
+                icon: const Icon(Icons.assignment_outlined, size: 17),
+                label: const Text('Assignments'),
+                onPressed: () => _openAssignmentsSheet(
+                  context,
+                  lotCode: isMatrix || isRules ? null : activeLotCode,
+                ),
+              ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.report_outlined, size: 17),
                 label: const Text('Conflicts'),
@@ -192,10 +186,12 @@ class _ParkingManagementScreenState
               'BatStateU Alangilan parking blueprints (Lots B1–B5) and campus rules.',
         ),
         const SizedBox(height: 18),
-        // Lot tabs placed cleanly OUTSIDE SmoothSwitcher so keys remain unique
-        // during cross-fade transitions without overlapping the blueprint map.
-        lotTabBar,
-        const SizedBox(height: 16),
+        if (!(isMatrix || isRules)) ...[
+          // Only lots B1–B5 sit above the interactive map; Building Routing &
+          // Parking Rules are accessed cleanly from the Parking sidebar submenu.
+          lotTabBar,
+          const SizedBox(height: 16),
+        ],
         SentryCard(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -843,6 +839,182 @@ class _ParkingManagementScreenState
           ],
         ],
       ),
+    );
+  }
+
+  Future<void> _openAssignmentsSheet(
+    BuildContext context, {
+    String? lotCode,
+  }) async {
+    await showDetailsSheet<void>(
+      context,
+      title: lotCode == null
+          ? 'Active parking assignments'
+          : 'Parking assignments · $lotCode',
+      builder: (_) => _ParkingAssignmentsSheet(lotCode: lotCode),
+    );
+  }
+}
+
+class _ParkingAssignmentsSheet extends ConsumerStatefulWidget {
+  final String? lotCode;
+
+  const _ParkingAssignmentsSheet({this.lotCode});
+
+  @override
+  ConsumerState<_ParkingAssignmentsSheet> createState() =>
+      _ParkingAssignmentsSheetState();
+}
+
+class _ParkingAssignmentsSheetState
+    extends ConsumerState<_ParkingAssignmentsSheet> {
+  late Future<ApiEnvelope<AdminParkingAssignmentsListDto>> _future = ref
+      .read(parkingRepositoryProvider)
+      .listAdminAssignments(lotCode: widget.lotCode, limit: 50);
+  bool _busy = false;
+
+  void _reload() {
+    setState(() {
+      _future = ref
+          .read(parkingRepositoryProvider)
+          .listAdminAssignments(lotCode: widget.lotCode, limit: 50);
+    });
+  }
+
+  Future<void> _mutate({
+    required String assignmentId,
+    required bool reassign,
+  }) async {
+    var reason = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: Text(reassign ? 'Reassign bay' : 'Release bay assignment'),
+          content: SizedBox(
+            width: 380,
+            child: TextField(
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: reassign
+                    ? 'Reason for reassignment'
+                    : 'Reason for release',
+              ),
+              onChanged: (v) => update(() => reason = v),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed:
+                  reason.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
+              child: Text(reassign ? 'Reassign' : 'Release'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || reason.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    final repo = ref.read(parkingRepositoryProvider);
+    final res = reassign
+        ? await repo.reassignParkingAssignment(
+            assignmentId: assignmentId,
+            reason: reason.trim(),
+          )
+        : await repo.releaseParkingAssignment(
+            assignmentId: assignmentId,
+            reason: reason.trim(),
+          );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _busy = false);
+    if (res.ok) {
+      showSentryToast(
+        context,
+        reassign ? 'Assignment reassigned' : 'Assignment released',
+        tone: PillTone.ok,
+      );
+      ref.read(desktopOpsControllerProvider.notifier).refreshRealOpsSnapshot();
+      _reload();
+    } else {
+      showSentryToast(
+        context,
+        res.error?.message ?? 'Unable to update assignment',
+        tone: PillTone.err,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ApiEnvelope<AdminParkingAssignmentsListDto>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const LinearProgressIndicator(
+            semanticsLabel: 'Loading parking assignments',
+          );
+        }
+        final response = snapshot.data;
+        final data = response?.data;
+        if (response?.ok != true || data == null) {
+          return EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: 'Assignments unavailable',
+            message: response?.error?.message ??
+                'Check the connection and try again.',
+            action: OutlinedButton(
+              onPressed: _reload,
+              child: const Text('Retry'),
+            ),
+          );
+        }
+        return recordList(
+          data.assignments.map((a) {
+            final assignmentId =
+                (a['assignment_id'] ?? a['id'])?.toString() ?? '';
+            final title = (a['space_code'] ??
+                    a['slot_code'] ??
+                    (assignmentId.isEmpty ? 'Assignment' : assignmentId))
+                .toString();
+            final subtitle = [
+              if (a['lot_code'] != null) a['lot_code'].toString(),
+              if (a['plate'] != null) a['plate'].toString(),
+              if (a['status'] != null) a['status'].toString(),
+            ].join(' · ');
+            return SentryRowTile(
+              title: title,
+              subtitle: subtitle.isEmpty ? null : subtitle,
+              actions: assignmentId.isEmpty
+                  ? const []
+                  : [
+                      OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _mutate(
+                                assignmentId: assignmentId, reassign: true),
+                        child: const Text('Reassign'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _mutate(
+                                assignmentId: assignmentId, reassign: false),
+                        child: const Text('Release'),
+                      ),
+                    ],
+            );
+          }),
+          empty: 'No active parking assignments.',
+        );
+      },
     );
   }
 }

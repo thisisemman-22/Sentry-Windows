@@ -5,10 +5,14 @@ import '../../../app/providers.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/widgets/plate_badge.dart';
+import '../../../core/widgets/ui/record_inspector.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
 
 enum OperationsFeed { lots, cameras, events, overdue, cases, history }
+
+final _historyDeniedOnlyProvider =
+    StateProvider.autoDispose<bool>((ref) => false);
 
 typedef _Row = Map<String, dynamic>;
 T _require<T>(ApiEnvelope<T> result) {
@@ -30,6 +34,15 @@ final _feed = FutureProvider.autoDispose
   final repo = ref.watch(guardOpsRepositoryProvider);
   switch (section) {
     case OperationsFeed.history:
+      final deniedOnly = ref.watch(_historyDeniedOnlyProvider);
+      if (deniedOnly) {
+        return _require(await ref
+                .watch(adminMonitoringRepositoryProvider)
+                .listDeniedHistory(limit: 50))
+            .events
+            .map((e) => e.extra)
+            .toList();
+      }
       return (_require(await ref
               .watch(adminMonitoringRepositoryProvider)
               .listHistory(limit: 50))['events'] as List)
@@ -107,6 +120,15 @@ class LiveOperations extends ConsumerWidget {
                     OperationsFeed.overdue => 'Overdue guest cars',
                     OperationsFeed.cases => 'Review cases',
                   },
+                  trailing: section == OperationsFeed.history
+                      ? FilterChip(
+                          label: const Text('Denied only'),
+                          selected: ref.watch(_historyDeniedOnlyProvider),
+                          onSelected: (v) => ref
+                              .read(_historyDeniedOnlyProvider.notifier)
+                              .state = v,
+                        )
+                      : null,
                 ),
                 const SizedBox(height: 12),
                 Divider(color: p.line, height: 1),
@@ -262,7 +284,58 @@ class LiveOperations extends ConsumerWidget {
                 builder: (_) =>
                     _CaseDetail(type: row['case_type'], id: row['case_id']),
               )
-          : null,
+          : section == OperationsFeed.history &&
+                  row['attempt_id']?.toString().isNotEmpty == true
+              ? () => showRecordInspector<AdminHistoryAttemptDto>(
+                    context,
+                    title: 'Gate attempt detail',
+                    load: () => ref
+                        .read(adminMonitoringRepositoryProvider)
+                        .getHistoryAttempt(row['attempt_id'].toString()),
+                    content: (ctx, attempt) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        KeyValueRow(
+                          label: 'Attempt ID',
+                          value: attempt.attemptId,
+                          mono: true,
+                        ),
+                        KeyValueRow(
+                          label: 'Direction',
+                          value: _label(attempt.direction),
+                        ),
+                        if (attempt.plate != null)
+                          KeyValueRow(label: 'Plate', value: attempt.plate!),
+                        if (attempt.vehicleType != null)
+                          KeyValueRow(
+                            label: 'Vehicle type',
+                            value: attempt.vehicleType!,
+                          ),
+                        if (attempt.gateId != null)
+                          KeyValueRow(label: 'Gate', value: attempt.gateId!),
+                        if (attempt.occurredAtUtc != null)
+                          KeyValueRow(
+                            label: 'Time',
+                            value: ManilaTime.formatDateTime(
+                                attempt.occurredAtUtc!),
+                          ),
+                        if (attempt.extra['result'] != null)
+                          KeyValueRow(
+                            label: 'Result',
+                            value: _label(attempt.extra['result']),
+                          ),
+                        if (attempt.extra['reason'] != null ||
+                            attempt.extra['denial_reason'] != null)
+                          KeyValueRow(
+                            label: 'Reason',
+                            value: (attempt.extra['reason'] ??
+                                    attempt.extra['denial_reason'])
+                                .toString(),
+                          ),
+                      ],
+                    ),
+                  )
+              : null,
     );
   }
 }

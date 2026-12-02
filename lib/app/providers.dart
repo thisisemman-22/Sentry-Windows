@@ -852,6 +852,10 @@ final StateNotifierProvider<AuthController, AuthState> authControllerProvider =
           DesktopNavTab.dashboard;
       ref.read(monitoringSubTabProvider.notifier).state = 0;
       ref.read(usersSubTabProvider.notifier).state = 0;
+      ref.read(vehiclesRfidSubTabProvider.notifier).state = 0;
+      ref.read(guestsSubTabProvider.notifier).state = 0;
+      ref.read(selectedParkingLotProvider.notifier).state = 'B1';
+      ref.read(lastParkingMapLotProvider.notifier).state = 'B1';
       ref.read(sentryScenarioProvider.notifier).resetToProductionRealMode();
       ref
           .read(desktopOpsControllerProvider.notifier)
@@ -1049,8 +1053,19 @@ final monitoringSubTabProvider = StateProvider<int>((ref) => 0);
 /// (0: Directory, 1: Register User, 2: Face Enrollment, 3: Phase 4 OTP & Activation).
 final usersSubTabProvider = StateProvider<int>((ref) => 0);
 
-/// Currently selected campus lot tab in Parking (`'B1'..'B5'`, `'MATRIX'`, `'RULES'`).
+/// Active sub-tab inside `Vehicles & RFID` (Admin Only)
+/// (0: Vehicles, 1: Vehicle Requests, 2: RFID Tags).
+final vehiclesRfidSubTabProvider = StateProvider<int>((ref) => 0);
+
+/// Active sub-tab inside `Guests` (Admin Only)
+/// (0: Visit Requests, 1: Guest Accounts, 2: Overdue & History).
+final guestsSubTabProvider = StateProvider<int>((ref) => 0);
+
+/// Currently selected campus view in Parking (`'B1'..'B5'`, `'MATRIX'`, `'RULES'`).
 final selectedParkingLotProvider = StateProvider<String>((ref) => 'B1');
+
+/// Remembers the last viewed lot (`'B1'..'B5'`) when switching into Routing or Rules.
+final lastParkingMapLotProvider = StateProvider<String>((ref) => 'B1');
 
 /// Lane currently focused on Live Gates (`lane-car-in` | `lane-car-out` | `lane-moto-in` | `lane-moto-out`).
 final focusedLaneProvider = StateProvider<String>((ref) => 'lane-car-in');

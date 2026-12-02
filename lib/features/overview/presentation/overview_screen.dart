@@ -8,6 +8,7 @@ import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../state/campus_feeds.dart';
 import '../../../shared/models/parking_models.dart';
+import '../../parking_management/presentation/lot_blueprint_canvas.dart';
 import 'campus_aerial_painter.dart';
 import 'campus_tactical_map.dart';
 import 'overview_charts.dart';
@@ -42,8 +43,14 @@ class OverviewScreen extends ConsumerWidget {
               _Lens.reviews => 'Pending reviews',
               _Lens.health => 'System health',
             };
-      showDetailsSheet<void>(context,
-          title: title, builder: (_) => _Inspector(lens: lens, lot: lot));
+      showDetailsSheet<void>(
+        context,
+        title: title,
+        width: (lens == _Lens.parking && lot != null && lot != 'B5')
+            ? 740
+            : 520,
+        builder: (_) => _Inspector(lens: lens, lot: lot),
+      );
     }
 
     final role = ref.watch(authControllerProvider).role;
@@ -434,47 +441,15 @@ class _Inspector extends ConsumerWidget {
           if (!(parking.valueOrNull != null)) {
             return const Text('Awaiting parking lot telemetry');
           }
-          final bays = spaces.where((s) => s.lotCode == lot);
+          final bays = spaces.where((s) => s.lotCode == lot).toList();
           if (bays.isEmpty) {
             return const Text('No bay records received for this lot.');
           }
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                KeyValueRow(
-                    label: 'Available to assign',
-                    value: '${summary.trulyAvailableSpaces}'),
-                KeyValueRow(
-                    label: 'Occupied', value: '${summary.physicalOccupied}'),
-                KeyValueRow(
-                    label: 'Unknown or stale',
-                    value: '${summary.physicalUnknownOrStale}'),
-                if (summary.conflictCount > 0)
-                  KeyValueRow(
-                      label: 'Occupancy conflicts',
-                      value: '${summary.conflictCount}'),
-                const Divider(height: 24),
-                Material(
-                  type: MaterialType.transparency,
-                  child: ExpansionTile(
-                    key: Key('expand_bays_$lot'),
-                    title: Text('Bay details (${bays.length})'),
-                    children: [
-                      for (final bay in bays)
-                        KeyValueRow(
-                            label: bay.spaceCode,
-                            value: bay.isUnknownOrStale
-                                ? 'Unknown'
-                                : bay.isTrulyAvailableForAllocation
-                                    ? 'Available'
-                                    : bay.allocationStatus == 'held'
-                                        ? 'Held'
-                                        : bay.physicalStatus == 'occupied'
-                                            ? 'Occupied'
-                                            : 'Unavailable')
-                    ]),
-                ),
-              ]);
+          return _OverviewLotQuickMap(
+            lotCode: lot!,
+            summary: summary,
+            bays: bays,
+          );
         }
         return CampusMixDonutCard(
             lotSummaries: lots,
@@ -567,5 +542,165 @@ class _Inspector extends ConsumerWidget {
                 ),
             ]);
     }
+  }
+}
+
+class _OverviewLotQuickMap extends ConsumerStatefulWidget {
+  final String lotCode;
+  final LotSummaryDto summary;
+  final List<SpaceDto> bays;
+
+  const _OverviewLotQuickMap({
+    required this.lotCode,
+    required this.summary,
+    required this.bays,
+  });
+
+  @override
+  ConsumerState<_OverviewLotQuickMap> createState() =>
+      _OverviewLotQuickMapState();
+}
+
+class _OverviewLotQuickMapState extends ConsumerState<_OverviewLotQuickMap> {
+  String? _selectedCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    final meta = kCampusParkingLots.firstWhere(
+      (m) => m.lotCode == widget.lotCode,
+      orElse: () => kCampusParkingLots.first,
+    );
+    final selected =
+        widget.bays.where((b) => b.spaceCode == _selectedCode).firstOrNull;
+
+    String bayStatusLabel(SpaceDto bay) {
+      if (bay.hasOccupancyConflict) return 'Conflict';
+      if (bay.isUnknownOrStale) return 'Unknown';
+      if (bay.allocationStatus == 'held') return 'Held (30s)';
+      if (bay.isTrulyAvailableForAllocation) return 'Free';
+      if (bay.physicalStatus == 'occupied' ||
+          bay.allocationStatus == 'assigned') {
+        return 'Occupied';
+      }
+      return 'Unavailable';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                StatusPill(
+                  label: '${widget.summary.trulyAvailableSpaces} free',
+                  tone: widget.summary.trulyAvailableSpaces > 0
+                      ? PillTone.ok
+                      : PillTone.warn,
+                ),
+                StatusPill(
+                  label: '${widget.summary.physicalOccupied} occupied',
+                  tone: PillTone.neutral,
+                ),
+                if (widget.summary.physicalUnknownOrStale > 0)
+                  StatusPill(
+                    label: '${widget.summary.physicalUnknownOrStale} unknown',
+                    tone: PillTone.neutral,
+                  ),
+                if (widget.summary.conflictCount > 0)
+                  StatusPill(
+                    label: '${widget.summary.conflictCount} conflicts',
+                    tone: PillTone.err,
+                  ),
+              ],
+            ),
+            TextButton.icon(
+              key: const Key('overview_drawer_open_full_map_btn'),
+              onPressed: () {
+                Navigator.of(context).maybePop();
+                ref.read(lastParkingMapLotProvider.notifier).state =
+                    widget.lotCode;
+                ref.read(selectedParkingLotProvider.notifier).state =
+                    widget.lotCode;
+                ref.read(selectedDesktopTabProvider.notifier).state =
+                    DesktopNavTab.parking;
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Open full map'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        LotBlueprintCanvas(
+          lotMeta: meta,
+          lotSpaces: widget.bays,
+          selectedSpaceCode: _selectedCode,
+          awaitingTelemetry: false,
+          topInset: 14,
+          preferredHeight: 380,
+          onSelectSpace: (space) {
+            setState(() => _selectedCode = space.spaceCode);
+          },
+        ),
+        const SizedBox(height: 12),
+        SentryCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          color: p.subtle,
+          child: selected == null
+              ? Text(
+                  'Tap any bay on the blueprint to inspect its live state (${widget.bays.length} bays mapped).',
+                  style: TextStyle(fontSize: 12.5, color: p.muted),
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${selected.spaceCode} · ${selected.compatibility == 'motorcycle_only' ? 'Motorcycle bay' : 'Car bay'}${selected.isAccessiblePwd ? ' · PWD' : ''}',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.text,
+                            ),
+                          ),
+                          if (selected.assignedVehicleCode != null ||
+                              selected.assignedUserCode != null)
+                            Text(
+                              [
+                                if (selected.assignedVehicleCode != null)
+                                  'Vehicle ${selected.assignedVehicleCode}',
+                                if (selected.assignedUserCode != null)
+                                  'Driver ${selected.assignedUserCode}',
+                              ].join(' · '),
+                              style: TextStyle(fontSize: 12, color: p.slate),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    StatusPill(
+                      label: bayStatusLabel(selected),
+                      tone: selected.hasOccupancyConflict
+                          ? PillTone.err
+                          : selected.allocationStatus == 'held'
+                              ? PillTone.warn
+                              : selected.isTrulyAvailableForAllocation
+                                  ? PillTone.ok
+                                  : PillTone.crimson,
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
   }
 }

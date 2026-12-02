@@ -3,6 +3,7 @@ import 'package:campus_parking_desktop/app/providers.dart';
 import 'package:campus_parking_desktop/core/config/app_config.dart';
 import 'package:campus_parking_desktop/core/config/roster_mode.dart';
 import 'package:campus_parking_desktop/core/network/secure_session_store.dart';
+import 'package:campus_parking_desktop/core/widgets/ui/sentry_ui.dart';
 import 'package:campus_parking_desktop/features/parking_management/presentation/lot_blueprint_canvas.dart';
 import 'package:campus_parking_desktop/shared/fixtures/synthetic_fixtures.dart';
 import 'package:campus_parking_desktop/shared/models/auth_models.dart';
@@ -207,6 +208,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 280));
 
+      // Unified single filter bar has no Show/Hide toggle; all core filters show together
+      expect(find.byKey(const Key('report_filters_toggle')), findsNothing);
+      expect(find.byKey(const Key('report_selector')), findsOneWidget);
+      expect(find.byKey(const Key('report_date_window_dropdown')), findsOneWidget);
+      expect(find.byKey(const Key('report_lot_dropdown')), findsOneWidget);
+      expect(find.byKey(const Key('report_role_dropdown')), findsOneWidget);
+
       // Default view shows all existing report sections without pre-filtering
       expect(find.text('Showing 9 of 9 reports'), findsOneWidget);
       expect(find.byKey(const Key('report_section_parking')), findsOneWidget);
@@ -302,6 +310,84 @@ void main() {
             .first,
       );
       expect(transformWidget.transform.getMaxScaleOnAxis(), greaterThan(1.01));
+    });
+
+    testWidgets(
+        'Collapsible sidebar submenus eliminate SegmentTabs clutter and Overview drawer embeds interactive LotBlueprintCanvas',
+        (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            devModeUnlockedProvider.overrideWith((ref) => true),
+          ],
+          child: const SentryDesktopApp(),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('persona_admin_chip')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+
+      Future<void> settle() async {
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+      }
+
+      // Overview tactical lot inspection embeds visual LotBlueprintCanvas quick-view
+      await tester.tap(find.byKey(const Key('tactical_lot_B1')));
+      await settle();
+      expect(find.byType(LotBlueprintCanvas), findsOneWidget);
+      expect(find.textContaining('Bay details'), findsNothing);
+      final openFullMapBtn =
+          find.byKey(const Key('overview_drawer_open_full_map_btn'));
+      expect(openFullMapBtn, findsOneWidget);
+      await tester.tap(openFullMapBtn);
+      await settle();
+      expect(find.byKey(const Key('parking_tab_B1')), findsOneWidget);
+      expect(find.byType(SegmentTabs), findsNothing);
+
+      // Parking Rules & Building Routing live inside Parking sidebar submenu
+      await tester.ensureVisible(find.byKey(const Key('parking_tab_RULES')));
+      await tester.tap(find.byKey(const Key('parking_tab_RULES')));
+      await settle();
+      expect(find.text('Parking rules'), findsWidgets);
+      expect(find.byKey(const Key('parking_tab_B1')), findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('parking_subtab_map')));
+      await tester.tap(find.byKey(const Key('parking_subtab_map')));
+      await settle();
+      expect(find.byKey(const Key('parking_tab_B1')), findsOneWidget);
+
+      // Users, Vehicles & RFID, Guests, and Monitoring switch sub-views from sidebar without SegmentTabs
+      for (final pair in const [
+        ('nav_tab_users', 'users_subtab_2'),
+        ('nav_tab_vehiclesRfid', 'vehicles_rfid_subtab_1'),
+        ('nav_tab_guests', 'guests_subtab_1'),
+        ('nav_tab_monitoring', 'monitoring_subtab_4'),
+      ]) {
+        await tester.ensureVisible(find.byKey(Key(pair.$1)));
+        await tester.tap(find.byKey(Key(pair.$1)));
+        await settle();
+        await tester.ensureVisible(find.byKey(Key(pair.$2)));
+        await tester.tap(find.byKey(Key(pair.$2)));
+        await settle();
+        expect(find.byType(SegmentTabs), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(ScreenScaffold),
+            matching: find.byKey(Key(pair.$2)),
+          ),
+          findsNothing,
+        );
+      }
     });
   });
 }

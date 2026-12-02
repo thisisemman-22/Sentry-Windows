@@ -121,6 +121,7 @@ void main() {
       ]) {
         await tapKey(tester, 'parking_tab_$lot');
       }
+      await tapKey(tester, 'parking_subtab_map');
       await tapKey(tester, 'parking_tab_B1');
       await tapKey(tester, 'bay_card_B1-L1');
       expect(find.textContaining('Inspector'), findsWidgets);

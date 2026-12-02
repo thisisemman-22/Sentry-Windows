@@ -26,85 +26,36 @@ final _liveGuardsProvider = FutureProvider.autoDispose
   return res.data!;
 });
 
-/// Unified `Monitoring` workspace hosting:
-/// - Sub-tab 0: Live Gates (Entry/Exit lanes + BSUAL- 4-digit Guest Pass Verification)
-/// - Sub-tab 1: Review Cases (Exception review queue)
-/// - Sub-tab 2: Entries & Exits (Access logs)
-/// - Sub-tab 3: Cameras & Devices (Site devices telemetry)
-/// - Sub-tab 4: Guard Accounts (Admin only — Guard roster CRUD)
+/// Unified `Monitoring` workspace controlled via sidebar submenus:
+/// - Sub-page 0: Live Gates
+/// - Sub-page 1: Review Cases
+/// - Sub-page 2: Entries & Exits (Access logs)
+/// - Sub-page 3: Cameras & Devices (Site devices telemetry)
+/// - Sub-page 4: Guard Accounts (Admin only — Guard roster CRUD)
 class MonitoringScreen extends ConsumerWidget {
   const MonitoringScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final p = SentryPalette.of(context);
     final profile = ref.watch(authControllerProvider).profile;
     final isAdmin = profile?.role.isAdmin ?? false;
     final maxTab = isAdmin ? 4 : 3;
     final rawTab = ref.watch(monitoringSubTabProvider);
     final subTab = rawTab.clamp(0, maxTab);
-    final w = MediaQuery.sizeOf(context).width;
-    final hPad = w < 640 ? 16.0 : (w < 1320 ? 24.0 : 32.0);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 12),
-          decoration: BoxDecoration(
-            color: p.bg,
-            border: Border(bottom: BorderSide(color: p.line)),
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1480),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SegmentTabs(
-                    keyPrefix: 'monitoring_subtab',
-                    labels: [
-                      'Live Gates',
-                      'Review Cases',
-                      'Entries & Exits',
-                      'Cameras & Devices',
-                      if (isAdmin) 'Guard Accounts',
-                    ],
-                    icons: [
-                      Icons.sensors_rounded,
-                      Icons.rule_folder_outlined,
-                      Icons.history_rounded,
-                      Icons.router_outlined,
-                      if (isAdmin) Icons.security_rounded,
-                    ],
-                    selected: subTab,
-                    onChanged: (i) {
-                      ref.read(monitoringSubTabProvider.notifier).state = i;
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: SmoothSwitcher(
-            switchKey: subTab,
-            child: switch (subTab) {
-              0 => const LiveGateMonitoringScreen(),
-              1 => const GuardReviewsScreen(),
-              2 => ref.watch(appConfigProvider).isReal
-                  ? const LiveOperations(
-                      title: 'Entries and exits',
-                      sections: [OperationsFeed.history])
-                  : const AccessLogsScreen(),
-              3 => const DeviceMonitoringScreen(),
-              _ => const _GuardAccountsAdminTab(),
-            },
-          ),
-        ),
-      ],
+    return SmoothSwitcher(
+      switchKey: subTab,
+      child: switch (subTab) {
+        0 => const LiveGateMonitoringScreen(),
+        1 => const GuardReviewsScreen(),
+        2 => ref.watch(appConfigProvider).isReal
+            ? const LiveOperations(
+                title: 'Entries and exits',
+                sections: [OperationsFeed.history])
+            : const AccessLogsScreen(),
+        3 => const DeviceMonitoringScreen(),
+        _ => const _GuardAccountsAdminTab(),
+      },
     );
   }
 }
@@ -399,6 +350,82 @@ class _GuardAccountsAdminTabState
               _openGuardDialog(context, actor: actor, existing: guard),
           child: const Text('Edit'),
         ),
+        if (guard.isActive)
+          OutlinedButton(
+            key: Key('guard_suspend_${guard.userCode}'),
+            onPressed: () async {
+              var reasonText = '';
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => StatefulBuilder(
+                  builder: (ctx, update) => AlertDialog(
+                    title: Text('Suspend ${guard.fullName}'),
+                    content: SizedBox(
+                      width: 380,
+                      child: TextField(
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Suspension reason',
+                        ),
+                        onChanged: (v) => update(() => reasonText = v),
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel'),
+                      ),
+                      FilledButton(
+                        onPressed: reasonText.trim().isEmpty
+                            ? null
+                            : () => Navigator.pop(ctx, true),
+                        child: const Text('Suspend'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+              if (confirmed != true ||
+                  reasonText.trim().isEmpty ||
+                  !mounted) {
+                return;
+              }
+              if (isReal) {
+                final repo = ref.read(adminMonitoringRepositoryProvider);
+                final res = await repo.suspendGuard(
+                  userId: guard.userId,
+                  reason: reasonText.trim(),
+                );
+                if (!mounted) {
+                  return;
+                }
+                if (res.ok) {
+                  ref.invalidate(_liveGuardsProvider(filter));
+                  setState(() {
+                    _bannerIsError = false;
+                    _banner =
+                        'Suspended guard ${guard.fullName} (${guard.userCode}).';
+                  });
+                } else {
+                  setState(() {
+                    _bannerIsError = true;
+                    _banner =
+                        res.error?.message ?? 'Unable to suspend guard.';
+                  });
+                }
+                return;
+              }
+              ref
+                  .read(desktopOpsControllerProvider.notifier)
+                  .toggleGuardActive(guard.userId, actor: actor);
+              setState(() {
+                _bannerIsError = false;
+                _banner =
+                    'Suspended guard ${guard.fullName} (${guard.userCode}).';
+              });
+            },
+            child: const Text('Suspend'),
+          ),
         OutlinedButton(
           key: Key('guard_toggle_${guard.userCode}'),
           style: OutlinedButton.styleFrom(

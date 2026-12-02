@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
+import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/plate_badge.dart';
@@ -80,24 +81,31 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
     await showDialog<void>(
         context: context,
         builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
-              Future<void> review(bool approve) async {
+              Future<void> runVisitAction(
+                Future<ApiEnvelope<dynamic>> Function() call, {
+                required String fallbackError,
+                String? toastMessage,
+              }) async {
                 if (busy) {
                   return;
                 }
-                update(() => busy = true);
-                final result = approve
-                    ? await repo.approveGuestVisit(v.visitId)
-                    : await repo.rejectGuestVisit(
-                        visitId: v.visitId, reason: reason.trim());
+                update(() {
+                  busy = true;
+                  error = null;
+                });
+                final result = await call();
                 if (!ctx.mounted) {
                   return;
                 }
                 if (result.ok) {
                   ref.invalidate(_pages);
                   Navigator.pop(ctx);
+                  if (toastMessage != null && mounted) {
+                    showSentryToast(context, toastMessage, tone: PillTone.ok);
+                  }
                 } else {
                   update(() {
-                    error = result.error?.message ?? 'Unable to review visit';
+                    error = result.error?.message ?? fallbackError;
                     busy = false;
                   });
                 }
@@ -123,12 +131,15 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
                                 record.vehicleType ??
                                 'Unknown'),
                         KeyValueRow(label: 'Status', value: record.status),
-                        if (record.status == 'pending') ...[
+                        if (record.status == 'pending' ||
+                            record.status == 'approved') ...[
                           const SizedBox(height: 12),
                           TextField(
-                              decoration: const InputDecoration(
-                                  labelText: 'Reason for rejection'),
-                              onChanged: (v) => update(() => reason = v)),
+                              decoration: InputDecoration(
+                                  labelText: record.status == 'pending'
+                                      ? 'Reason for rejection'
+                                      : 'Reason for cancellation'),
+                              onChanged: (val) => update(() => reason = val)),
                         ],
                         if (error != null) ...[
                           const SizedBox(height: 10),
@@ -144,11 +155,48 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
                       OutlinedButton(
                           onPressed: busy || reason.trim().isEmpty
                               ? null
-                              : () => review(false),
+                              : () => runVisitAction(
+                                    () => repo.rejectGuestVisit(
+                                      visitId: v.visitId,
+                                      reason: reason.trim(),
+                                    ),
+                                    fallbackError: 'Unable to review visit',
+                                  ),
                           child: const Text('Reject')),
                       FilledButton(
-                          onPressed: busy ? null : () => review(true),
+                          onPressed: busy
+                              ? null
+                              : () => runVisitAction(
+                                    () => repo.approveGuestVisit(v.visitId),
+                                    fallbackError: 'Unable to review visit',
+                                  ),
                           child: const Text('Approve'))
+                    ],
+                    if (record.status == 'approved') ...[
+                      OutlinedButton(
+                          onPressed: busy || reason.trim().isEmpty
+                              ? null
+                              : () => runVisitAction(
+                                    () => repo.cancelGuestVisit(
+                                      visitId: v.visitId,
+                                      reason: reason.trim(),
+                                    ),
+                                    fallbackError: 'Unable to cancel visit',
+                                    toastMessage: 'Visit cancelled',
+                                  ),
+                          child: const Text('Cancel visit')),
+                      FilledButton.tonal(
+                          onPressed: busy
+                              ? null
+                              : () => runVisitAction(
+                                    () =>
+                                        repo.regenerateGuestVisitCode(v.visitId),
+                                    fallbackError:
+                                        'Unable to regenerate pass code',
+                                    toastMessage:
+                                        'Pass code regenerated and sent to guest',
+                                  ),
+                          child: const Text('Regenerate pass code'))
                     ]
                   ]);
             }));
