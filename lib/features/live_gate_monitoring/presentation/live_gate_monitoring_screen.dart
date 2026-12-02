@@ -60,9 +60,12 @@ class _LiveGateMonitoringScreenState
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(appConfigProvider).isReal)
+    if (ref.watch(appConfigProvider).isReal) {
       return const LiveOperations(
-          title: "Live gates", sections: [OperationsFeed.events]);
+        title: 'Live gates',
+        sections: [OperationsFeed.events],
+      );
+    }
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
     final selectedLaneId = ref.watch(focusedLaneProvider);
@@ -104,30 +107,136 @@ class _LiveGateMonitoringScreenState
         ),
         const SizedBox(height: 24),
 
-        Material(
-            color: p.card,
-            child: Column(children: [
-              for (final lane in _lanes)
-                Builder(builder: (context) {
-                  final current = sysState.activeLaneAttempts[lane.laneId];
-                  return ListTile(
-                      key: Key('lane_tab_${lane.laneId}'),
-                      selected: selectedLaneId == lane.laneId,
-                      selectedColor: p.crimson,
-                      selectedTileColor: p.crimsonTint,
-                      leading: Icon(lane.icon),
-                      title: Text(lane.title),
-                      subtitle: Text(current?.plateText ??
-                          current?.rfidUid ??
-                          'Waiting for a vehicle'),
-                      trailing: StatusPill.fromDecisionOutcome(
-                          current?.latestDecision?.outcome ?? 'idle'),
-                      onTap: () => ref
-                          .read(focusedLaneProvider.notifier)
-                          .state = lane.laneId);
-                })
-            ])),
-        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cols = constraints.maxWidth >= 980
+                ? 4
+                : (constraints.maxWidth >= 600 ? 2 : 1);
+            Widget laneTile(_LaneSpec lane) {
+              final current = sysState.activeLaneAttempts[lane.laneId];
+              final isSelected = selectedLaneId == lane.laneId;
+              return SentryCard(
+                key: Key('lane_tab_${lane.laneId}'),
+                selected: isSelected,
+                padding: const EdgeInsets.all(16),
+                onTap: () => ref.read(focusedLaneProvider.notifier).state =
+                    lane.laneId,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: isSelected ? p.crimsonTint : p.subtle,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSelected
+                                  ? p.crimson.withValues(alpha: 0.35)
+                                  : p.line,
+                            ),
+                          ),
+                          child: Icon(
+                            lane.icon,
+                            size: 18,
+                            color: isSelected ? p.crimson : p.slate,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                lane.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.text,
+                                ),
+                              ),
+                              Text(
+                                lane.gateLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            current?.plateText ??
+                                current?.rfidUid ??
+                                'Waiting for a vehicle',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: SentryTheme.mono(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: current != null ? p.text : p.muted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        StatusPill.fromDecisionOutcome(
+                          current?.latestDecision?.outcome ?? 'idle',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            if (cols == 1) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _lanes.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    laneTile(_lanes[i]),
+                  ],
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var r = 0; r < _lanes.length; r += cols) ...[
+                  if (r > 0) const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var c = 0; c < cols; c++) ...[
+                        if (c > 0) const SizedBox(width: 12),
+                        Expanded(
+                          child: r + c < _lanes.length
+                              ? laneTile(_lanes[r + c])
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 18),
         // 2. Active Lane Content with Smooth Transition
         SmoothSwitcher(
           switchKey:
@@ -177,47 +286,71 @@ class _LiveGateMonitoringScreenState
 
                     const SizedBox(height: 18),
 
-                    ExpansionTile(
-                        title: const Text('Vehicle verification details'),
-                        children: [
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final cards = [
-                                _CredentialCard(attempt: attempt),
-                                _FaceMatchCard(attempt: attempt),
-                                _ParticipantBayCard(
-                                  attempt: attempt,
-                                  ownerName: participant?.displayName(
-                                        sysState.rosterMode,
-                                      ) ??
-                                      'Unregistered visitor',
-                                  userCode: participant?.userCode,
-                                ),
-                              ];
-                              if (constraints.maxWidth < 920) {
-                                return Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final c in cards) ...[
-                                      c,
-                                      const SizedBox(height: 14),
+                    SentryCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 6,
+                      ),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Theme(
+                          data: Theme.of(context)
+                              .copyWith(dividerColor: Colors.transparent),
+                          child: ExpansionTile(
+                            tilePadding: EdgeInsets.zero,
+                            childrenPadding: const EdgeInsets.only(bottom: 14),
+                            title: Text(
+                              'Vehicle verification details',
+                              style: SentryTheme.display(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: p.text,
+                              ),
+                            ),
+                            children: [
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final cards = [
+                                    _CredentialCard(attempt: attempt),
+                                    _FaceMatchCard(attempt: attempt),
+                                    _ParticipantBayCard(
+                                      attempt: attempt,
+                                      ownerName: participant?.displayName(
+                                            sysState.rosterMode,
+                                          ) ??
+                                          'Unregistered visitor',
+                                      userCode: participant?.userCode,
+                                    ),
+                                  ];
+                                  if (constraints.maxWidth < 920) {
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (final c in cards) ...[
+                                          c,
+                                          const SizedBox(height: 14),
+                                        ],
+                                      ],
+                                    );
+                                  }
+                                  return Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (var i = 0; i < cards.length; i++) ...[
+                                        if (i > 0) const SizedBox(width: 16),
+                                        Expanded(child: cards[i]),
+                                      ],
                                     ],
-                                  ],
-                                );
-                              }
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (var i = 0; i < cards.length; i++) ...[
-                                    if (i > 0) const SizedBox(width: 16),
-                                    Expanded(child: cards[i]),
-                                  ],
-                                ],
-                              );
-                            },
-                          )
-                        ]),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
         ),
@@ -334,7 +467,9 @@ class _LiveGateMonitoringScreenState
                                 notes: notesCtrl.text,
                                 actor: actor,
                               );
-                          if (!dialogContext.mounted) return;
+                          if (!dialogContext.mounted) {
+                            return;
+                          }
                           if (!result.ok) {
                             setModalState(() {
                               isSubmitting = false;
@@ -471,65 +606,49 @@ class _DecisionHeroBanner extends StatelessWidget {
     final p = SentryPalette.of(context);
     final canConfirm = attempt.canConfirmPassage();
     final needsReview = attempt.state == 'guard_review_required';
-    final isDenied =
-        attempt.state == 'authorization_denied' || attempt.state == 'expired';
-
-    final accent = canConfirm
-        ? p.ok
-        : needsReview
-            ? p.warn
-            : isDenied
-                ? p.err
-                : p.info;
 
     return SentryCard(
       padding: const EdgeInsets.all(24),
-      accent: accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 14,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        StatusPill.fromAttemptState(attempt.state),
-                        if (attempt.spaceCode != null)
-                          StatusPill(
-                            label:
-                                'Bay ${attempt.spaceCode} (${attempt.assignmentStatus ?? 'held'})',
-                            tone: attempt.assignmentStatus == 'assigned'
-                                ? PillTone.ok
-                                : PillTone.warn,
-                            icon: Icons.local_parking_rounded,
-                          ),
-                      ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final summary = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      StatusPill.fromAttemptState(attempt.state),
+                      if (attempt.spaceCode != null)
+                        StatusPill(
+                          label:
+                              'Bay ${attempt.spaceCode} (${attempt.assignmentStatus ?? 'held'})',
+                          tone: attempt.assignmentStatus == 'assigned'
+                              ? PillTone.ok
+                              : PillTone.warn,
+                          icon: Icons.local_parking_rounded,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    attempt.latestDecision?.reasonMessage ??
+                        'Verifying vehicle credentials…',
+                    style: SentryTheme.display(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: p.text,
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      attempt.latestDecision?.reasonMessage ??
-                          'Verifying vehicle credentials…',
-                      style: SentryTheme.display(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                        color: p.text,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Wrap(
+                  ),
+                ],
+              );
+
+              final ctaButtons = Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 10,
                 runSpacing: 10,
                 children: [
@@ -543,10 +662,6 @@ class _DecisionHeroBanner extends StatelessWidget {
                   if (canConfirm)
                     FilledButton.icon(
                       key: const Key('confirm_vehicle_crossed_button'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.ok,
-                        foregroundColor: Colors.white,
-                      ),
                       onPressed: onConfirmPassage,
                       icon: const Icon(Icons.check_circle_rounded, size: 19),
                       label: const Text('Confirm Vehicle Crossed Gate'),
@@ -558,8 +673,27 @@ class _DecisionHeroBanner extends StatelessWidget {
                       label: const Text('Review case'),
                     ),
                 ],
-              ),
-            ],
+              );
+
+              if (constraints.maxWidth < 760) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    summary,
+                    const SizedBox(height: 14),
+                    Align(alignment: Alignment.centerRight, child: ctaButtons),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: summary),
+                  const SizedBox(width: 20),
+                  ctaButtons,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 20),
           _CalmProgressSteps(stageNumber: attempt.currentStageNumber),

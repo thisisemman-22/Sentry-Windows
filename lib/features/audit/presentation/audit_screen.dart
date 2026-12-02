@@ -41,12 +41,18 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
       );
     }
 
-    if (ref.watch(appConfigProvider).isReal) return const _LiveAudit();
+    if (ref.watch(appConfigProvider).isReal) {
+      return const _LiveAudit();
+    }
     final sysState = ref.watch(sentryScenarioProvider);
     final q = _searchQuery.trim().toLowerCase();
     final filtered = sysState.auditLogs.where((log) {
-      if (_roleFilter != 'all' && log.actorRole != _roleFilter) return false;
-      if (q.isEmpty) return true;
+      if (_roleFilter != 'all' && log.actorRole != _roleFilter) {
+        return false;
+      }
+      if (q.isEmpty) {
+        return true;
+      }
       return log.action.toLowerCase().contains(q) ||
           log.actorUserCode.toLowerCase().contains(q) ||
           log.resourceType.toLowerCase().contains(q) ||
@@ -63,34 +69,67 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
         ),
         const SizedBox(height: 18),
         SentryCard(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 320,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 720;
+                  final searchBox = SizedBox(
+                    width: wide ? 320 : double.infinity,
                     child: TextField(
                       key: const Key('audit_search_field'),
                       decoration: const InputDecoration(
                         labelText: 'Search action, actor, resource, or summary',
                         prefixIcon: Icon(Icons.search_rounded),
+                        isDense: true,
                       ),
                       onChanged: (v) => setState(() => _searchQuery = v),
                     ),
-                  ),
-                  for (final role in const ['all', 'administrator', 'guard'])
-                    FilterChip(
-                      key: Key('audit_role_filter_$role'),
-                      label: Text(role == 'all' ? 'All roles' : role),
-                      selected: _roleFilter == role,
-                      onSelected: (_) => setState(() => _roleFilter = role),
-                    ),
-                ],
+                  );
+                  final chips = Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final role in const [
+                        'all',
+                        'administrator',
+                        'guard',
+                      ])
+                        FilterChip(
+                          key: Key('audit_role_filter_$role'),
+                          label: Text(role == 'all' ? 'All roles' : role),
+                          selected: _roleFilter == role,
+                          onSelected: (_) => setState(() => _roleFilter = role),
+                        ),
+                    ],
+                  );
+                  if (!wide) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        searchBox,
+                        const SizedBox(height: 12),
+                        Align(alignment: Alignment.centerRight, child: chips),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      searchBox,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: chips,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 16),
               if (filtered.isEmpty)
@@ -205,116 +244,177 @@ class _LiveAuditState extends ConsumerState<_LiveAudit> {
       offset: offset
     );
     final entries = ref.watch(_entries(args));
-    return ScreenScaffold(children: [
-      const PageIntro(
+    return ScreenScaffold(
+      children: [
+        const PageIntro(
           title: 'Audit log',
-          subtitle: 'Security and administrative activity.'),
-      const SizedBox(height: 20),
-      TextField(
-          key: const Key('audit_search_field'),
-          decoration: const InputDecoration(
-              labelText: 'Search audit log',
-              hintText: 'Press Enter to search',
-              prefixIcon: Icon(Icons.search)),
-          onSubmitted: (v) => filter(() => query = v.trim()),
-          onChanged: (v) {
-            if (v.isEmpty && query.isNotEmpty) filter(() => query = '');
-          }),
-      const SizedBox(height: 12),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final r in [null, 'administrator', 'guard'])
-          FilterChip(
-              key: Key('audit_role_filter_${r ?? 'all'}'),
-              label: Text(r ?? 'All roles'),
-              selected: role == r,
-              onSelected: (_) => filter(() => role = r)),
-        for (final t in facets.valueOrNull?.data?.targetTypes ?? <String>[])
-          FilterChip(
-              label: Text(t),
-              selected: target == t,
-              onSelected: (v) => filter(() => target = v ? t : null)),
-        for (final r in facets.valueOrNull?.data?.results ?? <String>[])
-          FilterChip(
-              label: Text(r),
-              selected: result == r,
-              onSelected: (v) => filter(() => result = v ? r : null)),
-      ]),
-      const SizedBox(height: 16),
-      entries.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, __) => TextButton(
-              onPressed: () => ref.invalidate(_entries(args)),
-              child: const Text('Retry audit log')),
-          data: (response) {
-            if (!response.ok) {
-              return EmptyState(
-                  icon: Icons.history,
-                  title: 'Audit log unavailable',
-                  message: response.error?.message ?? 'Check the connection.',
-                  action: OutlinedButton(
-                      onPressed: () {
-                        ref.invalidate(_entries(args));
-                        ref.invalidate(_facets);
-                      },
-                      child: const Text('Retry')));
-            }
-            final rows = response.data?.items ?? [];
-            return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  recordList(
-                      rows.map((entry) => SentryRowTile(
-                          title: entry.action.replaceAll('_', ' '),
-                          subtitle: entry.createdAtUtc == null
-                              ? entry.actor
-                              : ManilaTime.formatDateTime(entry.createdAtUtc!),
-                          badges: [
-                            if (entry.result != null)
-                              StatusPill(
-                                  label: entry.result!, tone: PillTone.neutral)
-                          ],
-                          onTap: () {
-                            final repo =
-                                ref.read(adminAuditSettingsRepositoryProvider);
-                            showRecordInspector(context,
+          subtitle: 'Security and administrative activity.',
+        ),
+        const SizedBox(height: 18),
+        SentryCard(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('audit_search_field'),
+                decoration: const InputDecoration(
+                  labelText: 'Search audit log',
+                  hintText: 'Press Enter to search',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onSubmitted: (v) => filter(() => query = v.trim()),
+                onChanged: (v) {
+                  if (v.isEmpty && query.isNotEmpty) {
+                    filter(() => query = '');
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final r in [null, 'administrator', 'guard'])
+                      FilterChip(
+                        key: Key('audit_role_filter_${r ?? 'all'}'),
+                        label: Text(r ?? 'All roles'),
+                        selected: role == r,
+                        onSelected: (_) => filter(() => role = r),
+                      ),
+                    for (final t
+                        in facets.valueOrNull?.data?.targetTypes ?? <String>[])
+                      FilterChip(
+                        label: Text(t),
+                        selected: target == t,
+                        onSelected: (v) => filter(() => target = v ? t : null),
+                      ),
+                    for (final r
+                        in facets.valueOrNull?.data?.results ?? <String>[])
+                      FilterChip(
+                        label: Text(r),
+                        selected: result == r,
+                        onSelected: (v) => filter(() => result = v ? r : null),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              entries.when(
+                loading: () => const LinearProgressIndicator(),
+                error: (_, __) => Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => ref.invalidate(_entries(args)),
+                    child: const Text('Retry audit log'),
+                  ),
+                ),
+                data: (response) {
+                  if (!response.ok) {
+                    return EmptyState(
+                      icon: Icons.history,
+                      title: 'Audit log unavailable',
+                      message:
+                          response.error?.message ?? 'Check the connection.',
+                      action: OutlinedButton(
+                        onPressed: () {
+                          ref.invalidate(_entries(args));
+                          ref.invalidate(_facets);
+                        },
+                        child: const Text('Retry'),
+                      ),
+                    );
+                  }
+                  final rows = response.data?.items ?? [];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      recordList(
+                        rows.map(
+                          (entry) => SentryRowTile(
+                            title: entry.action.replaceAll('_', ' '),
+                            subtitle: entry.createdAtUtc == null
+                                ? entry.actor
+                                : ManilaTime.formatDateTime(
+                                    entry.createdAtUtc!),
+                            badges: [
+                              if (entry.result != null)
+                                StatusPill(
+                                  label: entry.result!,
+                                  tone: PillTone.neutral,
+                                ),
+                            ],
+                            onTap: () {
+                              final repo = ref
+                                  .read(adminAuditSettingsRepositoryProvider);
+                              showRecordInspector(
+                                context,
                                 title: entry.action.replaceAll('_', ' '),
                                 load: () => repo.getAuditDetail(entry.auditId),
-                                content: (ctx, d) => Column(children: [
-                                      KeyValueRow(
-                                          label: 'Operator',
-                                          value: d.actor ?? 'Unknown'),
-                                      KeyValueRow(
-                                          label: 'Resource',
-                                          value: d.targetType),
-                                      KeyValueRow(
-                                          label: 'Resource ID',
-                                          value: d.targetId,
-                                          mono: true),
-                                      KeyValueRow(
-                                          label: 'Result',
-                                          value: d.result ?? 'Unknown'),
-                                      KeyValueRow(
-                                          label: 'Audit ID',
-                                          value: d.auditId,
-                                          mono: true),
-                                    ]));
-                          })),
-                      empty: 'No matching audit entries'),
-                  if (offset > 0 || rows.length == 50)
-                    Wrap(children: [
-                      TextButton(
-                          onPressed: offset == 0
-                              ? null
-                              : () => setState(() => offset -= 50),
-                          child: const Text('Previous')),
-                      TextButton(
-                          onPressed: rows.length < 50
-                              ? null
-                              : () => setState(() => offset += 50),
-                          child: const Text('Next'))
-                    ]),
-                ]);
-          }),
-    ]);
+                                content: (ctx, d) => Column(
+                                  children: [
+                                    KeyValueRow(
+                                      label: 'Operator',
+                                      value: d.actor ?? 'Unknown',
+                                    ),
+                                    KeyValueRow(
+                                      label: 'Resource',
+                                      value: d.targetType,
+                                    ),
+                                    KeyValueRow(
+                                      label: 'Resource ID',
+                                      value: d.targetId,
+                                      mono: true,
+                                    ),
+                                    KeyValueRow(
+                                      label: 'Result',
+                                      value: d.result ?? 'Unknown',
+                                    ),
+                                    KeyValueRow(
+                                      label: 'Audit ID',
+                                      value: d.auditId,
+                                      mono: true,
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        empty: 'No matching audit entries',
+                      ),
+                      if (offset > 0 || rows.length == 50) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            OutlinedButton(
+                              onPressed: offset == 0
+                                  ? null
+                                  : () => setState(() => offset -= 50),
+                              child: const Text('Previous'),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: rows.length < 50
+                                  ? null
+                                  : () => setState(() => offset += 50),
+                              child: const Text('Next'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }

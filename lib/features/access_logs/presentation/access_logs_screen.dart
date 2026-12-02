@@ -104,7 +104,7 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
       side: BorderSide(
         color: selected ? SentryColors.crimson : unselectedBorder,
       ),
-      shape: const StadiumBorder(),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
   }
 
@@ -113,8 +113,12 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
     final sysState = ref.watch(sentryScenarioProvider);
 
     final filteredVisits = sysState.visits.where((v) {
-      if (_visitStatusFilter == 'active' && !v.isActive) return false;
-      if (_visitStatusFilter == 'closed' && v.isActive) return false;
+      if (_visitStatusFilter == 'active' && !v.isActive) {
+        return false;
+      }
+      if (_visitStatusFilter == 'closed' && v.isActive) {
+        return false;
+      }
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toUpperCase();
         final vf = SentryFixtures.findVehicleByCode(v.vehicleCode);
@@ -134,28 +138,28 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
     }).toList();
 
     return SentryCard(
-      padding: const EdgeInsets.all(26),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 14,
-            runSpacing: 12,
-            children: [
-              SizedBox(
-                width: 340,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 740;
+              final searchBox = SizedBox(
+                width: wide ? 340 : double.infinity,
                 child: TextField(
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search_rounded, size: 19),
                     hintText: 'Search by driver, plate or vehicle code…',
+                    isDense: true,
                   ),
                   onChanged: (v) => setState(() => _searchQuery = v),
                 ),
-              ),
-              Wrap(
+              );
+              final chips = Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   _buildFilterChip(
                     context: context,
@@ -179,8 +183,31 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                         setState(() => _visitStatusFilter = 'closed'),
                   ),
                 ],
-              ),
-            ],
+              );
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchBox,
+                    const SizedBox(height: 12),
+                    Align(alignment: Alignment.centerRight, child: chips),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  searchBox,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: chips,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 18),
           if (filteredVisits.isEmpty)

@@ -103,9 +103,12 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(appConfigProvider).isReal)
+    if (ref.watch(appConfigProvider).isReal) {
       return const LiveOperations(
-          title: "Review queue", sections: [OperationsFeed.cases]);
+        title: 'Review queue',
+        sections: [OperationsFeed.cases],
+      );
+    }
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
     final role = ref.watch(authControllerProvider).role;
@@ -451,96 +454,79 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
           const SizedBox(height: 16),
 
           if (_submissionFeedback != null) ...[
-            Container(
+            SentryCard(
               key: const Key('guard_review_feedback_banner'),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: _submissionIsError ? p.errTint : p.okTint,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: (_submissionIsError ? p.err : p.ok)
-                      .withValues(alpha: 0.4),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _submissionIsError
-                        ? Icons.error_outline_rounded
-                        : Icons.check_circle_outline_rounded,
-                    size: 19,
-                    color: _submissionIsError ? p.errText : p.okText,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _submissionFeedback!,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: _submissionIsError ? p.errText : p.okText,
-                      ),
-                    ),
-                  ),
-                  if (_submissionIsError &&
-                      _submissionFeedback!.contains('STALE_VERSION'))
-                    TextButton(
-                      key: const Key('sync_latest_version_button'),
-                      onPressed: () {
-                        setState(() {
-                          _capturedExpectedVersion =
-                              selectedItem.currentAttemptVersion;
-                          _submissionFeedback =
-                              'Updated to v${selectedItem.currentAttemptVersion}. You can submit again now.';
-                          _submissionIsError = false;
-                        });
-                      },
-                      child: const Text('Sync & retry'),
-                    ),
-                ],
+              padding: EdgeInsets.zero,
+              child: Callout(
+                tone: _submissionIsError ? PillTone.err : PillTone.ok,
+                icon: _submissionIsError
+                    ? Icons.error_outline_rounded
+                    : Icons.check_circle_outline_rounded,
+                title: _submissionIsError ? 'Submission issue' : 'Recorded',
+                message: _submissionFeedback!,
+                action: (_submissionIsError &&
+                        _submissionFeedback!.contains('STALE_VERSION'))
+                    ? TextButton(
+                        key: const Key('sync_latest_version_button'),
+                        onPressed: () {
+                          setState(() {
+                            _capturedExpectedVersion =
+                                selectedItem.currentAttemptVersion;
+                            _submissionFeedback =
+                                'Updated to v${selectedItem.currentAttemptVersion}. You can submit again now.';
+                            _submissionIsError = false;
+                          });
+                        },
+                        child: const Text('Sync & retry'),
+                      )
+                    : null,
               ),
             ),
             const SizedBox(height: 16),
           ],
 
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                key: const Key('guard_review_approve_button'),
-                onPressed: isGuard && canApprove
-                    ? () => _submitReviewAction(selectedItem, 'approve')
-                    : null,
-                icon: const Icon(Icons.check_rounded, size: 18),
-                label: const Text('Approve & hold bay'),
-              ),
-              OutlinedButton.icon(
-                key: const Key('guard_review_deny_button'),
-                onPressed:
-                    !isGuard || selectedItem.isResolved || _isSubmittingReview
-                        ? null
-                        : () => _submitReviewAction(selectedItem, 'deny'),
-                icon: const Icon(Icons.block_outlined, size: 18),
-                label: const Text('Deny entry'),
-              ),
-              OutlinedButton.icon(
-                key: const Key('guard_review_escalate_button'),
-                onPressed:
-                    !isGuard || selectedItem.isResolved || _isSubmittingReview
-                        ? null
-                        : () => _submitReviewAction(selectedItem, 'escalate'),
-                icon: const Icon(Icons.flag_outlined, size: 18),
-                label: const Text('Escalate'),
-              ),
-              if (!isGuard)
-                const StatusPill(
-                  label: 'Read-only · Resolved by Guards',
-                  icon: Icons.visibility_outlined,
-                  tone: PillTone.neutral,
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (!isGuard)
+                  const StatusPill(
+                    label: 'Read-only · Resolved by Guards',
+                    icon: Icons.visibility_outlined,
+                    tone: PillTone.neutral,
+                  ),
+                OutlinedButton.icon(
+                  key: const Key('guard_review_escalate_button'),
+                  onPressed:
+                      !isGuard || selectedItem.isResolved || _isSubmittingReview
+                          ? null
+                          : () => _submitReviewAction(selectedItem, 'escalate'),
+                  icon: const Icon(Icons.flag_outlined, size: 18),
+                  label: const Text('Escalate'),
                 ),
-            ],
+                OutlinedButton.icon(
+                  key: const Key('guard_review_deny_button'),
+                  onPressed:
+                      !isGuard || selectedItem.isResolved || _isSubmittingReview
+                          ? null
+                          : () => _submitReviewAction(selectedItem, 'deny'),
+                  icon: const Icon(Icons.block_outlined, size: 18),
+                  label: const Text('Deny entry'),
+                ),
+                FilledButton.icon(
+                  key: const Key('guard_review_approve_button'),
+                  onPressed: isGuard && canApprove
+                      ? () => _submitReviewAction(selectedItem, 'approve')
+                      : null,
+                  icon: const Icon(Icons.check_rounded, size: 18),
+                  label: const Text('Approve & hold bay'),
+                ),
+              ],
+            ),
           ),
 
           if (isGuard &&

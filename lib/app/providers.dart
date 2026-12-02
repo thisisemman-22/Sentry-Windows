@@ -106,15 +106,17 @@ final Provider<WsRealtimeClient> wsRealtimeClientProvider =
     },
     onTargetedInvalidation: (_) {
       ref.read(campusOverviewRevisionProvider.notifier).state++;
-      if (ref.read(authControllerProvider).profile?.role.isAdmin != true)
+      if (ref.read(authControllerProvider).profile?.role.isAdmin != true) {
         return;
+      }
       ref.read(sentryScenarioProvider.notifier).forceFullSnapshotResync();
     },
     onTopicUpdate: (update) {
       final topic = update.topic;
       ref.read(campusOverviewRevisionProvider.notifier).state++;
-      if (ref.read(authControllerProvider).profile?.role.isAdmin != true)
+      if (ref.read(authControllerProvider).profile?.role.isAdmin != true) {
         return;
+      }
       if (topic == WsLiveTopics.lotAvailability ||
           topic == WsLiveTopics.assignment ||
           topic == WsLiveTopics.reviewQueue ||
@@ -131,8 +133,9 @@ final Provider<WsRealtimeClient> wsRealtimeClientProvider =
     },
     onFullResyncRequired: (_) {
       ref.read(campusOverviewRevisionProvider.notifier).state++;
-      if (ref.read(authControllerProvider).profile?.role.isAdmin != true)
+      if (ref.read(authControllerProvider).profile?.role.isAdmin != true) {
         return;
+      }
       ref.read(sentryScenarioProvider.notifier).forceFullSnapshotResync();
       ref.read(desktopOpsControllerProvider.notifier).refreshRealOpsSnapshot();
     },
@@ -1051,3 +1054,16 @@ final selectedParkingLotProvider = StateProvider<String>((ref) => 'B1');
 
 /// Lane currently focused on Live Gates (`lane-car-in` | `lane-car-out` | `lane-moto-in` | `lane-moto-out`).
 final focusedLaneProvider = StateProvider<String>((ref) => 'lane-car-in');
+
+/// Optional prefill draft passed when Guard Guest Check hands off a motorcycle
+/// or on-foot visitor to Guard Manual Entry.
+typedef GuardManualEntryDraft = ({
+  int mode,
+  String guestName,
+  String passCode,
+  String plateOrDesc,
+  String purpose,
+});
+
+final guardManualEntryDraftProvider =
+    StateProvider<GuardManualEntryDraft?>((ref) => null);

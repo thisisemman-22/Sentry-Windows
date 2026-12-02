@@ -39,17 +39,34 @@ class DeadLetterItemDto {
   }
 
   factory DeadLetterItemDto.fromJson(Map<String, dynamic> json) {
+    final handoffId = json['handoff_id']?.toString();
+    final attemptId = json['attempt_id']?.toString();
+    final direction = json['direction']?.toString();
+    final rawStatus = json['status']?.toString();
     return DeadLetterItemDto(
-      id: json['id']?.toString() ?? '',
-      channel: json['channel']?.toString() ?? 'email',
-      recipient: json['recipient']?.toString() ?? '',
-      eventType: json['event_type']?.toString() ?? 'notification',
-      errorMessage: json['error_message']?.toString() ?? 'Delivery failed',
-      attempts: (json['attempts'] as num?)?.toInt() ?? 1,
-      failedAtUtc:
-          DateTime.tryParse(json['failed_at']?.toString() ?? '')?.toUtc() ??
-              DateTime.now().toUtc(),
-      status: json['status']?.toString() ?? 'failed',
+      id: (json['id'] ?? handoffId ?? '').toString(),
+      channel: json['channel']?.toString() ??
+          (direction != null ? 'handoff_$direction' : 'email'),
+      recipient: (json['recipient'] ?? json['gate_id'] ?? handoffId ?? '')
+          .toString(),
+      eventType: (json['event_type'] ??
+              json['attempt_state'] ??
+              (handoffId != null ? 'access_handoff' : 'notification'))
+          .toString(),
+      errorMessage: json['error_message']?.toString() ??
+          (attemptId != null
+              ? 'Attempt $attemptId exceeded handoff retries'
+              : 'Delivery failed'),
+      attempts: (json['attempts'] as num?)?.toInt() ??
+          (json['delivery_count'] as num?)?.toInt() ??
+          1,
+      failedAtUtc: DateTime.tryParse(
+                (json['failed_at'] ?? json['dead_at'] ?? json['finalized_at'])
+                        ?.toString() ??
+                    '',
+              )?.toUtc() ??
+          DateTime.now().toUtc(),
+      status: rawStatus ?? 'failed',
     );
   }
 }
@@ -90,11 +107,33 @@ class SystemHealthDto {
 
   factory SystemHealthDto.fromJson(Map<String, dynamic> json) {
     final rawLetters = json['dead_letters'];
+    final db = json['database'];
+    final hasContractDb = db is Map;
+    final dbOk = hasContractDb ? (db['ok'] == true) : true;
+    final runners = json['runners'];
+    String derivedScheduler = 'running';
+    if (json['scheduler_status'] != null) {
+      derivedScheduler = json['scheduler_status'].toString();
+    } else if (runners is List) {
+      final hasUnhealthyRunner = runners.whereType<Map>().any(
+            (r) =>
+                r['enabled'] != false &&
+                (r['status'] != 'ok' || r['state'] == 'error'),
+          );
+      derivedScheduler = hasUnhealthyRunner ? 'degraded' : 'running';
+    }
+    final derivedOverall = json['overall_status']?.toString() ??
+        ((hasContractDb || runners is List)
+            ? ((!dbOk || derivedScheduler == 'degraded')
+                ? 'degraded'
+                : 'healthy')
+            : 'healthy');
     return SystemHealthDto(
-      overallStatus: json['overall_status']?.toString() ?? 'healthy',
-      schedulerStatus: json['scheduler_status']?.toString() ?? 'running',
-      updatedAtUtc:
-          DateTime.tryParse(json['updated_at']?.toString() ?? '')?.toUtc(),
+      overallStatus: derivedOverall,
+      schedulerStatus: derivedScheduler,
+      updatedAtUtc: DateTime.tryParse(
+        (json['updated_at'] ?? json['checked_at'])?.toString() ?? '',
+      )?.toUtc(),
       deadLetters: rawLetters is List
           ? rawLetters
               .whereType<Map<String, dynamic>>()
@@ -775,22 +814,53 @@ class BackendSystemSettingsDto {
   });
 
   factory BackendSystemSettingsDto.fromJson(Map<String, dynamic> json) {
-    final cors = json['cors_origins'];
+    final readOnly = json['read_only'];
+    final lifetimes =
+        readOnly is Map ? readOnly['session_lifetimes'] : null;
+    Map? sampleLifetime;
+    if (lifetimes is Map && lifetimes.isNotEmpty) {
+      final candidate =
+          lifetimes['student'] ?? lifetimes['guard'] ?? lifetimes.values.first;
+      if (candidate is Map) {
+        sampleLifetime = candidate;
+      }
+    }
+    final cors = json['cors_origins'] ??
+        (readOnly is Map ? readOnly['cors_origins'] : null);
+    final refreshDays =
+        (sampleLifetime?['refresh_token_days'] as num?)?.toInt();
     return BackendSystemSettingsDto(
-      accessSessionMinutes:
-          (json['access_session_minutes'] as num?)?.toInt() ?? 15,
-      refreshSessionHours:
-          (json['refresh_session_hours'] as num?)?.toInt() ?? 168,
-      maxLoginAttempts: (json['max_login_attempts'] as num?)?.toInt() ?? 5,
-      lockoutMinutes: (json['lockout_minutes'] as num?)?.toInt() ?? 15,
-      contractVersion: json['contract_version']?.toString() ?? '1.0.0',
-      signingKeyStatus:
-          json['signing_key_status']?.toString() ?? 'Active (RS256)',
-      corsOrigins: cors is List ? cors.map((e) => e.toString()).toList() : [],
-      databaseConnected: json['database_connected'] == true,
+      accessSessionMinutes: (json['access_session_minutes'] as num?)?.toInt() ??
+          (sampleLifetime?['access_token_minutes'] as num?)?.toInt() ??
+          15,
+      refreshSessionHours: (json['refresh_session_hours'] as num?)?.toInt() ??
+          (refreshDays != null ? refreshDays * 24 : 168),
+      maxLoginAttempts: (json['max_login_attempts'] as num?)?.toInt() ??
+          (readOnly is Map
+              ? (readOnly['max_login_attempts'] as num?)?.toInt()
+              : null) ??
+          5,
+      lockoutMinutes: (json['lockout_minutes'] as num?)?.toInt() ??
+          (readOnly is Map
+              ? (readOnly['lockout_minutes'] as num?)?.toInt()
+              : null) ??
+          15,
+      contractVersion: json['contract_version']?.toString() ??
+          (json['document'] is Map ? '1.1.0' : '1.0.0'),
+      signingKeyStatus: json['signing_key_status']?.toString() ??
+          (readOnly is Map ? readOnly['signing_key_status']?.toString() : null) ??
+          'Active (RS256)',
+      corsOrigins:
+          cors is List ? cors.map((e) => e.toString()).toList() : const [],
+      databaseConnected: json['database_connected'] == true ||
+          (json['document'] is Map),
       databaseLatencyMs: (json['database_latency_ms'] as num?)?.toInt() ?? 0,
       generalPasswordExpiryHours:
-          (json['general_password_expiry_hours'] as num?)?.toInt() ?? 24,
+          (json['general_password_expiry_hours'] as num?)?.toInt() ??
+              (readOnly is Map
+                  ? (readOnly['general_password_expiry_hours'] as num?)?.toInt()
+                  : null) ??
+              24,
     );
   }
 }

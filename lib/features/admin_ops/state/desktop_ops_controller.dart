@@ -15,6 +15,7 @@ class DesktopOpsState {
   final List<RfidTagDto> rfidTags;
   final List<FaceEnrollmentHistoryEntry> faceHistory;
   final List<ParkingRuleDto> parkingRules;
+  final int parkingRulesVersion;
   final List<ParkingRuleChangeDto> parkingRuleHistory;
   final List<GuestVisitRequestDto> guestVisitRequests;
   final List<GuestAccountDto> guestAccounts;
@@ -36,6 +37,7 @@ class DesktopOpsState {
     this.rfidTags = const [],
     this.faceHistory = const [],
     this.parkingRules = const [],
+    this.parkingRulesVersion = 1,
     this.parkingRuleHistory = const [],
     this.guestVisitRequests = const [],
     this.guestAccounts = const [],
@@ -58,6 +60,7 @@ class DesktopOpsState {
     List<RfidTagDto>? rfidTags,
     List<FaceEnrollmentHistoryEntry>? faceHistory,
     List<ParkingRuleDto>? parkingRules,
+    int? parkingRulesVersion,
     List<ParkingRuleChangeDto>? parkingRuleHistory,
     List<GuestVisitRequestDto>? guestVisitRequests,
     List<GuestAccountDto>? guestAccounts,
@@ -82,6 +85,7 @@ class DesktopOpsState {
       rfidTags: rfidTags ?? this.rfidTags,
       faceHistory: faceHistory ?? this.faceHistory,
       parkingRules: parkingRules ?? this.parkingRules,
+      parkingRulesVersion: parkingRulesVersion ?? this.parkingRulesVersion,
       parkingRuleHistory: parkingRuleHistory ?? this.parkingRuleHistory,
       guestVisitRequests: guestVisitRequests ?? this.guestVisitRequests,
       guestAccounts: guestAccounts ?? this.guestAccounts,
@@ -546,7 +550,15 @@ class DesktopOpsController extends StateNotifier<DesktopOpsState> {
   }) async {
     if (!actor.role.isAdmin) return _forbidden();
     if (dataSourceMode == DataSourceMode.real) {
-      return repository.updateParkingRule(ruleKey: ruleKey, valueText: valueText);
+      final res = await repository.updateParkingRule(
+        ruleKey: ruleKey,
+        valueText: valueText,
+        version: state.parkingRulesVersion,
+      );
+      if (res.ok) {
+        await refreshRealOpsSnapshot();
+      }
+      return res;
     }
     final rules = List<ParkingRuleDto>.from(state.parkingRules);
     final idx = rules.indexWhere((r) => r.ruleKey == ruleKey);
@@ -1282,15 +1294,23 @@ class DesktopOpsController extends StateNotifier<DesktopOpsState> {
   }
 
   Future<void> refreshRealOpsSnapshot() async {
-    if (dataSourceMode != DataSourceMode.real) return;
+    if (dataSourceMode != DataSourceMode.real) {
+      return;
+    }
     final health = await repository.fetchSystemHealth();
-    final rules = await repository.fetchParkingRules();
+    final rules = await repository.fetchParkingRulesVersioned();
     final guests = await repository.fetchGuestVisitRequests();
     final anns = await repository.fetchAnnouncements();
     final settings = await repository.fetchBackendSettings();
+    final generalPwd = await repository.fetchGeneralPasswordConfig();
     state = state.copyWith(
       systemHealth: health.ok && health.data != null ? health.data : null,
-      parkingRules: rules.ok && rules.data != null ? rules.data : null,
+      parkingRules: rules.ok && rules.data != null ? rules.data!.rules : null,
+      parkingRulesVersion:
+          rules.ok && rules.data != null ? rules.data!.version : null,
+      generalPassword: generalPwd.ok && generalPwd.data != null
+          ? generalPwd.data
+          : null,
       guestVisitRequests: guests.ok && guests.data != null ? guests.data : null,
       announcements: anns.ok && anns.data != null ? anns.data : null,
       backendSettings:

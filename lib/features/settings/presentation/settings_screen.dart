@@ -86,60 +86,100 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           )
-        else ...[
+        else
           SentryCard(
-              child: Column(children: [
-            SentryRowTile(
-                key: const Key('settings_auth_policy_card'),
-                title: 'Sign-in policy',
-                subtitle: 'Session and lockout limits',
-                onTap: () => showDetailsSheet<void>(context,
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SectionHeader(
+                  title: 'Runtime & access policy',
+                  subtitle: 'Click any row to inspect configuration details.',
+                ),
+                const SizedBox(height: 12),
+                SentryRowTile(
+                  key: const Key('settings_auth_policy_card'),
+                  title: 'Sign-in policy',
+                  subtitle: 'Session and lockout limits',
+                  badges: [
+                    StatusPill(
+                      label: '${settings.accessSessionMinutes}m session',
+                      tone: PillTone.neutral,
+                      monospace: true,
+                    ),
+                  ],
+                  onTap: () => showDetailsSheet<void>(
+                    context,
                     title: 'Sign-in policy',
-                    builder: (_) => Column(children: [
-                          KeyValueRow(
-                              label: 'Access session',
-                              value:
-                                  '${settings.accessSessionMinutes} minutes'),
-                          KeyValueRow(
-                              label: 'Refresh session',
-                              value: '${settings.refreshSessionHours} hours'),
-                          KeyValueRow(
-                              label: 'Lockout',
-                              value:
-                                  '${settings.maxLoginAttempts} attempts · ${settings.lockoutMinutes} minutes'),
-                          KeyValueRow(
-                              label: 'First-login password',
-                              value:
-                                  '${settings.generalPasswordExpiryHours} hours'),
-                        ]))),
-            const Divider(height: 1),
-            SentryRowTile(
-                key: const Key('settings_runtime_card'),
-                title: 'Service configuration',
-                subtitle: settings.databaseConnected
-                    ? 'Database connected'
-                    : 'Database disconnected',
-                onTap: () => showDetailsSheet<void>(context,
+                    builder: (_) => Column(
+                      children: [
+                        KeyValueRow(
+                          label: 'Access session',
+                          value: '${settings.accessSessionMinutes} minutes',
+                        ),
+                        KeyValueRow(
+                          label: 'Refresh session',
+                          value: '${settings.refreshSessionHours} hours',
+                        ),
+                        KeyValueRow(
+                          label: 'Lockout',
+                          value:
+                              '${settings.maxLoginAttempts} attempts · ${settings.lockoutMinutes} minutes',
+                        ),
+                        KeyValueRow(
+                          label: 'First-login password',
+                          value: '${settings.generalPasswordExpiryHours} hours',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                SentryRowTile(
+                  key: const Key('settings_runtime_card'),
+                  title: 'Service configuration',
+                  subtitle: settings.databaseConnected
+                      ? 'Database connected'
+                      : 'Database disconnected',
+                  badges: [
+                    StatusPill(
+                      label: settings.databaseConnected ? 'Connected' : 'Offline',
+                      tone: settings.databaseConnected
+                          ? PillTone.ok
+                          : PillTone.err,
+                    ),
+                  ],
+                  onTap: () => showDetailsSheet<void>(
+                    context,
                     title: 'Service configuration',
-                    builder: (_) => Column(children: [
-                          KeyValueRow(
-                              label: 'Contract version',
-                              value: settings.contractVersion,
-                              mono: true),
-                          KeyValueRow(
-                              label: 'Signing key',
-                              value: settings.signingKeyStatus),
-                          KeyValueRow(
-                              label: 'Database latency',
-                              value: '${settings.databaseLatencyMs} ms'),
-                          KeyValueRow(
-                              label: 'Allowed origins',
-                              value: settings.corsOrigins.isEmpty
-                                  ? 'None configured'
-                                  : settings.corsOrigins.join(', ')),
-                        ]))),
-          ])),
-        ],
+                    builder: (_) => Column(
+                      children: [
+                        KeyValueRow(
+                          label: 'Contract version',
+                          value: settings.contractVersion,
+                          mono: true,
+                        ),
+                        KeyValueRow(
+                          label: 'Signing key',
+                          value: settings.signingKeyStatus,
+                        ),
+                        KeyValueRow(
+                          label: 'Database latency',
+                          value: '${settings.databaseLatencyMs} ms',
+                        ),
+                        KeyValueRow(
+                          label: 'Allowed origins',
+                          value: settings.corsOrigins.isEmpty
+                              ? 'None configured'
+                              : settings.corsOrigins.join(', '),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

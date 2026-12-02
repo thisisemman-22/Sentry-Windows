@@ -26,12 +26,16 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(appConfigProvider).isReal)
-      return const LiveOperations(title: "Monitor", sections: [
-        OperationsFeed.lots,
-        OperationsFeed.cameras,
-        OperationsFeed.events
-      ]);
+    if (ref.watch(appConfigProvider).isReal) {
+      return const LiveOperations(
+        title: 'Monitor',
+        sections: [
+          OperationsFeed.lots,
+          OperationsFeed.cameras,
+          OperationsFeed.events,
+        ],
+      );
+    }
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
     final ops = ref.watch(desktopOpsControllerProvider);

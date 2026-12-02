@@ -33,6 +33,30 @@ class _GuardManualEntryScreenState
   bool _feedbackIsError = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final draft = ref.read(guardManualEntryDraftProvider);
+      if (draft != null) {
+        ref.read(guardManualEntryDraftProvider.notifier).state = null;
+        setState(() {
+          _entryMode = draft.mode;
+          _guestNameCtrl.text = draft.guestName;
+          _passCodeCtrl.text = draft.passCode;
+          if (draft.mode == 0) {
+            _plateDescCtrl.text = draft.plateOrDesc;
+          } else {
+            _purposeIdCtrl.text = draft.purpose;
+          }
+        });
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _guestNameCtrl.dispose();
     _passCodeCtrl.dispose();
@@ -232,10 +256,6 @@ class _GuardManualEntryScreenState
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('manual_entry_submit_button'),
-              style: FilledButton.styleFrom(
-                backgroundColor: SentryColors.crimson,
-                foregroundColor: Colors.white,
-              ),
               onPressed: _isSubmitting ? null : _submit,
               icon: const Icon(Icons.edit_note_rounded, size: 19),
               label: Text(

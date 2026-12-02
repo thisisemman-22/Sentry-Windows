@@ -21,16 +21,20 @@ class DeviceMonitoringScreen extends ConsumerWidget {
 
     return ScreenScaffold(
       children: [
-        const PageIntro(
+        PageIntro(
           title: 'Site devices',
           subtitle:
               'Cameras, RFID readers, and gate controllers across campus. Click any device for firmware and heartbeat details.',
           actions: [
-            InfoHint(
-              'Heartbeat cadence is 10s (offline after 30s). '
-              'For safety, no remote barrier-open button exists here; '
-              'gates only actuate on verified access decisions. '
-              'If an overhead lot camera goes offline, its bays become unknown (never counted as free).',
+            OutlinedButton.icon(
+              key: const Key('devices_refresh_btn'),
+              onPressed: () {
+                ref
+                    .read(sentryScenarioProvider.notifier)
+                    .refreshRealSnapshot();
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 17),
+              label: const Text('Refresh'),
             ),
           ],
         ),

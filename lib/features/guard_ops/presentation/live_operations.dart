@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/network/api_envelope.dart';
+import '../../../core/theme/sentry_colors.dart';
+import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
 
@@ -10,16 +12,18 @@ enum OperationsFeed { lots, cameras, events, overdue, cases, history }
 
 typedef _Row = Map<String, dynamic>;
 T _require<T>(ApiEnvelope<T> result) {
-  if (!result.ok || result.data == null)
+  if (!result.ok || result.data == null) {
     throw StateError(result.error?.message ?? 'Service unavailable');
+  }
   return result.data as T;
 }
 
 final _feed = FutureProvider.autoDispose
     .family<List<_Row>, OperationsFeed>((ref, section) async {
   final role = ref.watch(authControllerProvider.select((s) => s.profile?.role));
-  if (role == null || !(role.isGuard || role.isAdmin))
+  if (role == null || !(role.isGuard || role.isAdmin)) {
     throw StateError('Sign in required');
+  }
   ref.watch(campusOverviewRevisionProvider);
   final timer = Timer(const Duration(seconds: 45), ref.invalidateSelf);
   ref.onDispose(timer.cancel);
@@ -48,8 +52,12 @@ final _feed = FutureProvider.autoDispose
         final page =
             _require(await repo.listCases(limit: 100, offset: cases.length));
         cases.addAll(page.cases);
-        if (cases.length >= page.total) return cases;
-        if (page.cases.isEmpty) throw StateError('Incomplete review queue');
+        if (cases.length >= page.total) {
+          return cases;
+        }
+        if (page.cases.isEmpty) {
+          throw StateError('Incomplete review queue');
+        }
       }
   }
 });
@@ -62,96 +70,200 @@ class LiveOperations extends ConsumerWidget {
   final List<OperationsFeed> sections;
   const LiveOperations(
       {super.key, required this.title, required this.sections});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ScreenScaffold(children: [
-      PageIntro(title: title, subtitle: 'Alangilan campus', actions: [
-        IconButton(
-            tooltip: 'Refresh',
-            onPressed: () {
-              for (final section in sections) {
-                ref.invalidate(_feed(section));
-              }
-            },
-            icon: const Icon(Icons.refresh))
-      ]),
-      for (final section in sections) ...[
-        const SizedBox(height: 16),
-        SectionHeader(
-            title: switch (section) {
-          OperationsFeed.history => 'Latest 50 gate records',
-          OperationsFeed.lots => 'Lot availability',
-          OperationsFeed.cameras => 'Cameras',
-          OperationsFeed.events => 'Recent events',
-          OperationsFeed.overdue => 'Overdue guest cars',
-          OperationsFeed.cases => 'Review cases'
-        }),
-        ref.watch(_feed(section)).when(
-            loading: () => const LinearProgressIndicator(),
-            error: (_, __) => ListTile(
-                title: const Text('Feed unavailable'),
-                trailing: TextButton(
-                    onPressed: () => ref.invalidate(_feed(section)),
-                    child: const Text('Retry'))),
-            data: (items) => items.isEmpty
-                ? const ListTile(title: Text('No records'))
-                : Column(children: [
-                    for (final row in items)
-                      _record(context, ref, section, row),
-                  ])),
-      ]
-    ]);
+    final p = SentryPalette.of(context);
+    return ScreenScaffold(
+      children: [
+        PageIntro(
+          title: title,
+          subtitle: 'Alangilan campus',
+          actions: [
+            OutlinedButton.icon(
+              onPressed: () {
+                for (final section in sections) {
+                  ref.invalidate(_feed(section));
+                }
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 17),
+              label: const Text('Refresh'),
+            ),
+          ],
+        ),
+        for (final section in sections) ...[
+          const SizedBox(height: 18),
+          SentryCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SectionHeader(
+                  title: switch (section) {
+                    OperationsFeed.history => 'Latest 50 gate records',
+                    OperationsFeed.lots => 'Lot availability',
+                    OperationsFeed.cameras => 'Cameras',
+                    OperationsFeed.events => 'Recent events',
+                    OperationsFeed.overdue => 'Overdue guest cars',
+                    OperationsFeed.cases => 'Review cases',
+                  },
+                ),
+                const SizedBox(height: 12),
+                Divider(color: p.line, height: 1),
+                const SizedBox(height: 12),
+                ref.watch(_feed(section)).when(
+                      loading: () => const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: LinearProgressIndicator(),
+                      ),
+                      error: (_, __) => Callout(
+                        tone: PillTone.warn,
+                        icon: Icons.cloud_off_outlined,
+                        title: 'Feed unavailable',
+                        message: 'Could not load live telemetry from backend.',
+                        action: OutlinedButton(
+                          onPressed: () => ref.invalidate(_feed(section)),
+                          child: const Text('Retry'),
+                        ),
+                      ),
+                      data: (items) {
+                        if (items.isEmpty) {
+                          return EmptyState(
+                            icon: switch (section) {
+                              OperationsFeed.lots =>
+                                Icons.local_parking_outlined,
+                              OperationsFeed.cameras => Icons.videocam_outlined,
+                              OperationsFeed.cases => Icons.fact_check_outlined,
+                              OperationsFeed.overdue =>
+                                Icons.directions_car_outlined,
+                              _ => Icons.sensors_rounded,
+                            },
+                            title: 'No records',
+                            message: 'Live updates appear automatically.',
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < items.length; i++) ...[
+                              if (i > 0) Divider(color: p.line, height: 1),
+                              _record(context, ref, section, items[i]),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   Widget _record(
-      BuildContext context, WidgetRef ref, OperationsFeed section, _Row row) {
+    BuildContext context,
+    WidgetRef ref,
+    OperationsFeed section,
+    _Row row,
+  ) {
     final summary = row['summary'];
-    final (name, detail) = switch (section) {
+    final plateRaw = switch (section) {
+      OperationsFeed.history => row['plate']?.toString(),
+      OperationsFeed.overdue =>
+        row['vehicle'] is Map ? row['vehicle']['plate']?.toString() : null,
+      _ => row['plate']?.toString(),
+    };
+    final (name, detail, pillLabel, pillTone) = switch (section) {
       OperationsFeed.history => (
           row['plate'] ?? row['vehicle_type'] ?? 'Vehicle',
           [
             _label(row['direction']),
-            _label(row['result']),
             if (DateTime.tryParse(row['occurred_at']?.toString() ?? '')
                 case final time?)
-              ManilaTime.formatShort(time)
-          ].join(' · ')
+              ManilaTime.formatShort(time),
+          ].join(' · '),
+          _label(row['result']),
+          _label(row['result']).contains('allow')
+              ? PillTone.ok
+              : _label(row['result']).contains('deny')
+                  ? PillTone.err
+                  : PillTone.neutral,
         ),
       OperationsFeed.lots => (
           row['lot_code'],
           row['overflow'] == true
+              ? 'Overflow capacity'
+              : '${row['available'] ?? '—'} available',
+          row['overflow'] == true
               ? 'Overflow'
-              : "${row['available'] ?? '—'} available"
+              : '${row['available'] ?? '—'} free',
+          row['overflow'] == true ? PillTone.warn : PillTone.ok,
         ),
       OperationsFeed.cameras => (
           row['producer_id'],
-          row['online'] == true ? 'Online' : 'Offline'
+          row['location']?.toString() ?? 'Gate feed',
+          row['online'] == true ? 'Online' : 'Offline',
+          row['online'] == true ? PillTone.ok : PillTone.err,
         ),
       OperationsFeed.events => (
           _label(row['event_type']),
           [
-            if (summary is Map && summary['outcome'] != null)
-              _label(summary['outcome']),
             if (DateTime.tryParse(row['occurred_at']?.toString() ?? '')
                 case final time?)
-              ManilaTime.formatShort(time)
-          ].join(' · ')
+              ManilaTime.formatShort(time),
+          ].join(' · '),
+          summary is Map && summary['outcome'] != null
+              ? _label(summary['outcome'])
+              : 'Event',
+          summary is Map &&
+                  summary['outcome'].toString().toLowerCase().contains('allow')
+              ? PillTone.ok
+              : summary is Map &&
+                      summary['outcome']
+                          .toString()
+                          .toLowerCase()
+                          .contains('deny')
+                  ? PillTone.err
+                  : PillTone.info,
         ),
       OperationsFeed.overdue => (
           row['guest_name'],
-          row['vehicle'] is Map ? row['vehicle']['plate'] : null
+          row['vehicle'] is Map ? row['vehicle']['plate'] : 'Overdue vehicle',
+          'Overdue',
+          PillTone.err,
         ),
-      OperationsFeed.cases => (_label(row['reason']), _label(row['status'])),
+      OperationsFeed.cases => (
+          _label(row['reason']),
+          row['lot_code'] != null
+              ? 'Lot ${row['lot_code']}'
+              : 'Manual verification',
+          _label(row['status']),
+          _label(row['status']) == 'resolved'
+              ? PillTone.ok
+              : _label(row['status']) == 'claimed'
+                  ? PillTone.info
+                  : PillTone.warn,
+        ),
     };
     return SentryRowTile(
-        title: name?.toString() ?? 'Unknown',
-        subtitle: detail?.toString(),
-        onTap: section == OperationsFeed.cases
-            ? () => showDetailsSheet<void>(context,
+      leading: plateRaw != null && plateRaw.trim().isNotEmpty
+          ? PlateBadge(plateText: plateRaw, isCompact: true)
+          : null,
+      title: name?.toString() ?? 'Unknown',
+      subtitle: detail?.toString().isNotEmpty == true ? detail.toString() : null,
+      badges: [
+        StatusPill(label: pillLabel, tone: pillTone),
+      ],
+      onTap: section == OperationsFeed.cases
+          ? () => showDetailsSheet<void>(
+                context,
                 title: 'Review case',
                 builder: (_) =>
-                    _CaseDetail(type: row['case_type'], id: row['case_id']))
-            : null);
+                    _CaseDetail(type: row['case_type'], id: row['case_id']),
+              )
+          : null,
+    );
   }
 }
 
@@ -167,6 +279,7 @@ class _CaseDetailState extends ConsumerState<_CaseDetail> {
   _Row? record;
   String? error, slotAction;
   bool busy = true;
+
   @override
   void initState() {
     super.initState();
@@ -184,23 +297,27 @@ class _CaseDetailState extends ConsumerState<_CaseDetail> {
       final result = _require(await ref
           .read(guardOpsRepositoryProvider)
           .getCaseDetail(caseType: widget.type, caseId: widget.id));
-      if (mounted)
+      if (mounted) {
         setState(() {
           record = result;
           busy = false;
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           error = e.toString();
           busy = false;
         });
+      }
     }
   }
 
   Future<void> _act(String action) async {
-    if (busy || ref.read(authControllerProvider).profile?.role.isGuard != true)
+    if (busy ||
+        ref.read(authControllerProvider).profile?.role.isGuard != true) {
       return;
+    }
     final repo = ref.read(guardOpsRepositoryProvider);
     setState(() {
       busy = true;
@@ -226,9 +343,13 @@ class _CaseDetailState extends ConsumerState<_CaseDetail> {
                   slotAction: slotAction)));
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) {
+        setState(() => error = e.toString());
+      }
     }
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     ref.invalidate(_feed(OperationsFeed.cases));
     await _load();
   }
@@ -238,56 +359,94 @@ class _CaseDetailState extends ConsumerState<_CaseDetail> {
     final item = record;
     final guard =
         ref.watch(authControllerProvider).profile?.role.isGuard == true;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (busy) const LinearProgressIndicator(),
-      if (error != null) Text(error!),
-      if (item != null) ...[
-        KeyValueRow(label: 'Reason', value: _label(item['reason'])),
-        KeyValueRow(label: 'Status', value: _label(item['status'])),
-        if (item['lot_code'] != null)
-          KeyValueRow(label: 'Lot', value: item['lot_code'].toString()),
-        if (item['attempt'] case final Map attempt)
-          for (final key in ['direction', 'lane_id', 'plate', 'outcome'])
-            if (attempt[key] != null)
-              KeyValueRow(label: _label(key), value: attempt[key].toString()),
-        if (guard && ['open', 'claimed'].contains(item['status'])) ...[
-          if (item['claimed_by_you'] == true) ...[
-            TextField(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (busy) const LinearProgressIndicator(),
+        if (error != null) ...[
+          const SizedBox(height: 10),
+          Callout(
+            tone: PillTone.err,
+            icon: Icons.error_outline_rounded,
+            title: 'Action failed',
+            message: error!,
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (item != null) ...[
+          KeyValueRow(label: 'Reason', value: _label(item['reason'])),
+          KeyValueRow(label: 'Status', value: _label(item['status'])),
+          if (item['lot_code'] != null)
+            KeyValueRow(label: 'Lot', value: item['lot_code'].toString()),
+          if (item['attempt'] case final Map attempt)
+            for (final key in ['direction', 'lane_id', 'plate', 'outcome'])
+              if (attempt[key] != null)
+                KeyValueRow(label: _label(key), value: attempt[key].toString()),
+          if (guard && ['open', 'claimed'].contains(item['status'])) ...[
+            const SizedBox(height: 14),
+            if (item['claimed_by_you'] == true) ...[
+              TextField(
                 controller: note,
                 maxLength: 500,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
-                    labelText: 'Decision reason (at least 10 characters)')),
-            if (widget.type == 'slot')
-              DropdownButton<String>(
-                  hint: const Text('Slot action'),
-                  value: slotAction,
+                  labelText: 'Decision reason (at least 10 characters)',
+                ),
+              ),
+              if (widget.type == 'slot') ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: slotAction,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Slot action'),
                   items: [
                     for (final action in ['keep', 'release', 'reassign'])
-                      DropdownMenuItem(value: action, child: Text(action))
+                      DropdownMenuItem(value: action, child: Text(action)),
                   ],
                   onChanged:
-                      busy ? null : (v) => setState(() => slotAction = v)),
-            Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
-              for (final action in ['release', 'deny', 'approve'])
-                TextButton(
-                    onPressed: busy ||
-                            (action != 'release' &&
-                                note.text.trim().length < 10)
-                        ? null
-                        : () => _act(action),
-                    child: Text(action))
-            ])
-          ] else
-            Align(
+                      busy ? null : (v) => setState(() => slotAction = v),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: busy ? null : () => _act('release'),
+                      child: const Text('Release'),
+                    ),
+                    OutlinedButton(
+                      onPressed: busy || note.text.trim().length < 10
+                          ? null
+                          : () => _act('deny'),
+                      child: const Text('Deny'),
+                    ),
+                    FilledButton(
+                      onPressed: busy || note.text.trim().length < 10
+                          ? null
+                          : () => _act('approve'),
+                      child: const Text('Approve'),
+                    ),
+                  ],
+                ),
+              ),
+            ] else
+              Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton(
-                    onPressed: busy || item['claimed'] == true
-                        ? null
-                        : () => _act('claim'),
-                    child: const Text('Claim case')))
-        ]
-      ]
-    ]);
+                  onPressed: busy || item['claimed'] == true
+                      ? null
+                      : () => _act('claim'),
+                  child: const Text('Claim case'),
+                ),
+              ),
+          ],
+        ],
+      ],
+    );
   }
 }

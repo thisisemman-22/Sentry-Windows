@@ -16,6 +16,31 @@ import '../../../shared/models/parking_models.dart';
 import '../../../shared/models/spec_2026_models.dart';
 import '../../access_logs/presentation/report_export_dialog.dart';
 
+typedef _LiveReportQuery = ({
+  ContractReportType report,
+  String lot,
+  String role,
+  String status,
+});
+
+final _liveReportPreviewProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, _LiveReportQuery>((ref, q) async {
+  final repo = ref.watch(adminReportsRepositoryProvider);
+  final query = AdminReportQuery(
+    limit: 50,
+    lot: q.lot == 'All' ? null : q.lot,
+    role: q.role == 'All' ? null : q.role,
+    status: q.report.supportsStatusFilter && q.status != 'All'
+        ? q.status
+        : null,
+  );
+  final res = await repo.getReport(q.report, query: query);
+  if (!res.ok || res.data == null) {
+    throw StateError(res.error?.message ?? 'Report preview unavailable');
+  }
+  return res.data!;
+});
+
 /// Admin-only `Reports` workspace aligned with Contract 1.1.0 (all 9 reports):
 /// - `access`, `cases`, `devices`, `guards`, `guests`, `parking`, `rfid`, `users`, `vehicles`
 /// - Strictly enforces Contract 1.1.0 `status` filter rules (hides/omits `status` on
@@ -74,9 +99,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     ];
     final effectiveStatus =
         statusOptions.contains(_statusFilter) ? _statusFilter : 'All';
+    final isReal = ref.watch(appConfigProvider).isReal;
+    final liveQuery = (
+      report: _report,
+      lot: _lotFilter,
+      role: _roleFilter,
+      status: effectiveStatus,
+    );
+    final livePreviewAsync =
+        isReal ? ref.watch(_liveReportPreviewProvider(liveQuery)) : null;
 
-    final previewRows =
-        _buildPreviewRows(_report, sysState, ops, effectiveStatus);
+    final previewRows = isReal
+        ? (livePreviewAsync?.valueOrNull != null
+            ? _buildLivePreviewRows(_report, livePreviewAsync!.valueOrNull!)
+            : const <List<String>>[])
+        : _buildPreviewRows(_report, sysState, ops, effectiveStatus);
 
     return ScreenScaffold(
       children: [
@@ -183,90 +220,148 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    DropdownButton<ContractReportType>(
-                        key: const Key('report_selector'),
-                        value: _report,
-                        selectedItemBuilder: (_) => [
-                              for (final r in ContractReportType.values)
-                                Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(r.label))
-                            ],
-                        items: [
-                          for (final report in ContractReportType.values)
-                            DropdownMenuItem(
-                                value: report,
-                                child: Text(report.label,
-                                    key: Key(
-                                        'report_preset_${report.wireValue}')))
-                        ],
-                        onChanged: (value) {
-                          if (value != null) _selectReport(value);
-                        }),
-                    TextButton.icon(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 640;
+                  final selector = SizedBox(
+                    width: wide ? 240 : double.infinity,
+                    child: DropdownButtonFormField<ContractReportType>(
+                      key: const Key('report_selector'),
+                      initialValue: _report,
+                      isExpanded: true,
+                      selectedItemBuilder: (_) => [
+                        for (final r in ContractReportType.values)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              r.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Report type',
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final report in ContractReportType.values)
+                          DropdownMenuItem(
+                            value: report,
+                            child: Text(
+                              report.label,
+                              key: Key('report_preset_${report.wireValue}'),
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          _selectReport(value);
+                        }
+                      },
+                    ),
+                  );
+                  final filterActions = Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      StatusPill(
+                        label: [
+                          _dateWindow,
+                          if (_lotFilter != 'All') _lotFilter,
+                          if (_roleFilter != 'All') _roleFilter,
+                          if (effectiveStatus != 'All') effectiveStatus,
+                        ].join(' · '),
+                        tone: PillTone.neutral,
+                      ),
+                      OutlinedButton.icon(
                         key: const Key('report_filters_toggle'),
                         icon: const Icon(Icons.tune_rounded, size: 17),
                         label: Text(_showFilters ? 'Hide filters' : 'Filters'),
                         onPressed: () =>
-                            setState(() => _showFilters = !_showFilters)),
-                    Text([
-                      _dateWindow,
-                      if (_lotFilter != 'All') _lotFilter,
-                      if (_roleFilter != 'All') _roleFilter,
-                      if (effectiveStatus != 'All') effectiveStatus
-                    ].join(' · ')),
-                  ]),
-              if (_showFilters) const SizedBox(height: 12),
-              if (_showFilters)
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  children: [
-                    _buildDropdownFilter(
-                      key: const Key('report_date_window_dropdown'),
-                      label: 'Date range',
-                      value: _dateWindow,
-                      items: const ['Today', 'Last 7 Days', 'Last 30 Days'],
-                      onChanged: (v) => setState(() => _dateWindow = v),
-                    ),
-                    _buildDropdownFilter(
-                      key: const Key('report_lot_dropdown'),
-                      label: 'Lot',
-                      value: _lotFilter,
-                      items: [
-                        'All',
-                        for (final meta in kCampusParkingLots) meta.lotCode,
-                      ],
-                      onChanged: (v) => setState(() => _lotFilter = v),
-                    ),
-                    _buildDropdownFilter(
-                      key: const Key('report_role_dropdown'),
-                      label: 'Role',
-                      value: _roleFilter,
-                      items: const [
-                        'All',
-                        'student',
-                        'faculty',
-                        'staff',
-                        'guard',
-                        'guest',
-                      ],
-                      onChanged: (v) => setState(() => _roleFilter = v),
-                    ),
-                    if (_report.supportsStatusFilter)
-                      _buildDropdownFilter(
-                        key: const Key('report_status_dropdown'),
-                        label: 'Status',
-                        value: effectiveStatus,
-                        items: statusOptions,
-                        onChanged: (v) => setState(() => _statusFilter = v),
+                            setState(() => _showFilters = !_showFilters),
                       ),
-                  ],
+                    ],
+                  );
+                  if (!wide) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        selector,
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: filterActions,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      selector,
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: filterActions,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              if (_showFilters) const SizedBox(height: 14),
+              if (_showFilters)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 12,
+                    runSpacing: 10,
+                    children: [
+                      _buildDropdownFilter(
+                        key: const Key('report_date_window_dropdown'),
+                        label: 'Date range',
+                        value: _dateWindow,
+                        items: const ['Today', 'Last 7 Days', 'Last 30 Days'],
+                        onChanged: (v) => setState(() => _dateWindow = v),
+                      ),
+                      _buildDropdownFilter(
+                        key: const Key('report_lot_dropdown'),
+                        label: 'Lot',
+                        value: _lotFilter,
+                        items: [
+                          'All',
+                          for (final meta in kCampusParkingLots) meta.lotCode,
+                        ],
+                        onChanged: (v) => setState(() => _lotFilter = v),
+                      ),
+                      _buildDropdownFilter(
+                        key: const Key('report_role_dropdown'),
+                        label: 'Role',
+                        value: _roleFilter,
+                        items: const [
+                          'All',
+                          'student',
+                          'faculty',
+                          'staff',
+                          'guard',
+                          'guest',
+                        ],
+                        onChanged: (v) => setState(() => _roleFilter = v),
+                      ),
+                      if (_report.supportsStatusFilter)
+                        _buildDropdownFilter(
+                          key: const Key('report_status_dropdown'),
+                          label: 'Status',
+                          value: effectiveStatus,
+                          items: statusOptions,
+                          onChanged: (v) => setState(() => _statusFilter = v),
+                        ),
+                    ],
+                  ),
                 ),
             ],
           ),
@@ -280,11 +375,36 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             children: [
               SectionHeader(
                 title: 'Preview — ${_report.label}',
-                subtitle:
-                    '${previewRows.length > 1 ? previewRows.length - 1 : 0} row(s) matching filters.',
+                subtitle: isReal && livePreviewAsync?.isLoading == true
+                    ? 'Fetching live report rows…'
+                    : '${previewRows.length > 1 ? previewRows.length - 1 : 0} row(s) matching filters.',
+                trailing: isReal
+                    ? TextButton.icon(
+                        onPressed: () =>
+                            ref.invalidate(_liveReportPreviewProvider(liveQuery)),
+                        icon: const Icon(Icons.refresh_rounded, size: 17),
+                        label: const Text('Reload'),
+                      )
+                    : null,
               ),
               const SizedBox(height: 12),
-              if (previewRows.length <= 1)
+              if (isReal &&
+                  livePreviewAsync?.isLoading == true &&
+                  livePreviewAsync?.valueOrNull == null)
+                const LinearProgressIndicator()
+              else if (isReal && livePreviewAsync?.hasError == true)
+                Callout(
+                  tone: PillTone.err,
+                  icon: Icons.error_outline_rounded,
+                  title: 'Live report preview unavailable',
+                  message: livePreviewAsync!.error.toString(),
+                  action: OutlinedButton(
+                    onPressed: () =>
+                        ref.invalidate(_liveReportPreviewProvider(liveQuery)),
+                    child: const Text('Retry'),
+                  ),
+                )
+              else if (previewRows.length <= 1)
                 const EmptyState(
                   icon: Icons.assessment_outlined,
                   title: 'No matching report rows',
@@ -359,7 +479,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                                           await getSaveLocation(
                                                               suggestedName:
                                                                   'sentry-report.${job.format == 'pdf' ? 'pdf' : 'csv'}');
-                                                      if (dest == null) return;
+                                                      if (dest == null) {
+                                                        return;
+                                                      }
                                                       final response =
                                                           await repo
                                                               .downloadExport(
@@ -480,10 +602,38 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ),
         ],
         onChanged: (v) {
-          if (v != null) onChanged(v);
+          if (v != null) {
+            onChanged(v);
+          }
         },
       ),
     );
+  }
+
+  List<List<String>> _buildLivePreviewRows(
+    ContractReportType report,
+    Map<String, dynamic> payload,
+  ) {
+    final dynamic candidate = payload['rows'] ??
+        payload['items'] ??
+        payload[report.wireValue] ??
+        payload['data'];
+    if (candidate is! List || candidate.isEmpty) {
+      return const [];
+    }
+    final maps = candidate.whereType<Map>().toList();
+    if (maps.isEmpty) {
+      return const [];
+    }
+    final cols = maps.first.keys.take(6).map((k) => k.toString()).toList();
+    return [
+      cols,
+      for (final row in maps)
+        [
+          for (final col in cols)
+            row[col] == null ? '—' : row[col].toString(),
+        ],
+    ];
   }
 
   List<List<String>> _buildPreviewRows(
@@ -518,7 +668,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ];
       case ContractReportType.access:
         final visits = sys.visits.where((v) {
-          if (_lotFilter != 'All' && v.lotCode != _lotFilter) return false;
+          if (_lotFilter != 'All' && v.lotCode != _lotFilter) {
+            return false;
+          }
           return true;
         });
         return [
@@ -582,7 +734,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           const ['User (Masked)', 'Role', 'Vehicle', 'Plate / RFID', 'Status'],
         ];
         for (final u in sys.participantDirectory) {
-          if (_roleFilter != 'All' && u.roleCode != _roleFilter) continue;
+          if (_roleFilter != 'All' && u.roleCode != _roleFilter) {
+            continue;
+          }
           for (final v in u.vehicles) {
             if (statusFilter != 'All' && v.approvalStatus != statusFilter) {
               continue;

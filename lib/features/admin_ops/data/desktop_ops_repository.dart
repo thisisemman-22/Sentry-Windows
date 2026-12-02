@@ -29,9 +29,12 @@ abstract class DesktopOpsRepository {
   });
 
   Future<ApiEnvelope<List<ParkingRuleDto>>> fetchParkingRules();
+  Future<ApiEnvelope<({int version, List<ParkingRuleDto> rules})>>
+      fetchParkingRulesVersioned();
   Future<ApiEnvelope<ParkingRuleDto>> updateParkingRule({
     required String ruleKey,
     required String valueText,
+    int version = 1,
   });
 
   Future<ApiEnvelope<List<GuestVisitRequestDto>>> fetchGuestVisitRequests();
@@ -93,7 +96,9 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
       '/api/v1/admin/system/dead-letters',
       parser: (json) {
         final raw = json is Map ? json['dead_letters'] : json;
-        if (raw is! List) return const <DeadLetterItemDto>[];
+        if (raw is! List) {
+          return const <DeadLetterItemDto>[];
+        }
         return raw
             .whereType<Map<String, dynamic>>()
             .map(DeadLetterItemDto.fromJson)
@@ -241,42 +246,64 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   }
 
   @override
-  Future<ApiEnvelope<List<ParkingRuleDto>>> fetchParkingRules() {
-    return apiClient.get<List<ParkingRuleDto>>(
+  Future<ApiEnvelope<({int version, List<ParkingRuleDto> rules})>>
+      fetchParkingRulesVersioned() {
+    return apiClient.get<({int version, List<ParkingRuleDto> rules})>(
       '/api/v1/admin/parking/rules',
       parser: (json) {
         if (json is List) {
-          return json
-              .whereType<Map<String, dynamic>>()
-              .map(ParkingRuleDto.fromJson)
-              .toList();
+          return (
+            version: 1,
+            rules: json
+                .whereType<Map<String, dynamic>>()
+                .map(ParkingRuleDto.fromJson)
+                .toList(),
+          );
         }
         final m = json as Map<String, dynamic>;
+        final version = (m['version'] as num?)?.toInt() ?? 1;
         final list = (m['items'] ?? m['rules_list']) as List<dynamic>?;
         if (list != null) {
-          return list
-              .whereType<Map<String, dynamic>>()
-              .map(ParkingRuleDto.fromJson)
-              .toList();
+          return (
+            version: version,
+            rules: list
+                .whereType<Map<String, dynamic>>()
+                .map(ParkingRuleDto.fromJson)
+                .toList(),
+          );
         }
         final rulesMap = m['rules'];
         if (rulesMap is Map) {
           final now = DateTime.now().toUtc();
-          return rulesMap.entries
-              .map(
-                (e) => ParkingRuleDto(
-                  ruleKey: e.key.toString(),
-                  title: e.key.toString(),
-                  description: 'Contract 1.1.0 parking rule',
-                  valueText: e.value.toString(),
-                  updatedAtUtc: now,
-                  updatedByUserCode: 'ADMIN',
-                ),
-              )
-              .toList();
+          return (
+            version: version,
+            rules: rulesMap.entries
+                .map(
+                  (e) => ParkingRuleDto(
+                    ruleKey: e.key.toString(),
+                    title: e.key.toString(),
+                    description: 'Contract 1.1.0 parking rule',
+                    valueText: e.value.toString(),
+                    updatedAtUtc: now,
+                    updatedByUserCode: 'ADMIN',
+                  ),
+                )
+                .toList(),
+          );
         }
-        return const <ParkingRuleDto>[];
+        return (version: version, rules: const <ParkingRuleDto>[]);
       },
+    );
+  }
+
+  @override
+  Future<ApiEnvelope<List<ParkingRuleDto>>> fetchParkingRules() async {
+    final res = await fetchParkingRulesVersioned();
+    return ApiEnvelope<List<ParkingRuleDto>>(
+      ok: res.ok,
+      data: res.data?.rules,
+      error: res.error,
+      meta: res.meta,
     );
   }
 
