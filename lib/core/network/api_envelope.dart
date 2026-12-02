@@ -400,13 +400,13 @@ class ManilaTime {
   static String formatDateTime(DateTime? dt) {
     if (dt == null) return '—';
     final m = toManila(dt);
-    return '${DateFormat('yyyy-MM-dd HH:mm:ss').format(m)} PHT';
+    return DateFormat('MMM d, yyyy · h:mm a').format(m);
   }
 
   static String formatTimeOnly(DateTime? dt) {
     if (dt == null) return '—';
     final m = toManila(dt);
-    return '${DateFormat('HH:mm:ss').format(m)} UTC+8';
+    return DateFormat('h:mm:ss a').format(m);
   }
 
   static String formatShort(DateTime? dt) {

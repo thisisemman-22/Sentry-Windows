@@ -1,4 +1,3 @@
-import '../../../core/widgets/ui/record_inspector.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -9,6 +8,7 @@ import '../../../app/providers.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
+import '../../../core/widgets/ui/record_inspector.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/fixtures/scenario_simulator.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
@@ -41,12 +41,10 @@ final _liveReportPreviewProvider = FutureProvider.autoDispose
   return res.data!;
 });
 
-/// Admin-only `Reports` workspace aligned with Contract 1.1.0 (all 9 reports):
-/// - `access`, `cases`, `devices`, `guards`, `guests`, `parking`, `rfid`, `users`, `vehicles`
-/// - Strictly enforces Contract 1.1.0 `status` filter rules (hides/omits `status` on
-///   `access`, `devices`, `guards`, and `parking` to prevent `422 STATUS_FILTER`).
-/// - Async export polling in `DATA_SOURCE=real`:
-///   `POST /api/v1/admin/reports/{report}/export` -> poll `GET /exports/{id}` -> download via `file_selector`.
+/// Admin-only `Reports` workspace:
+/// - Defaults to `All reports` (no implicit pre-filtering) and dynamically
+///   hides unrelated report sections as report type, date, lot, role, or status
+///   filters are narrowed.
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
 
@@ -55,24 +53,75 @@ class ReportsScreen extends ConsumerStatefulWidget {
 }
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
-  ContractReportType _report = ContractReportType.parking;
-  String _dateWindow = 'Last 7 Days';
+  ContractReportType? _selectedReport;
+  String _dateWindow = 'All dates';
   String _lotFilter = 'All';
   String _roleFilter = 'All';
   String _statusFilter = 'All';
   bool _isExporting = false;
-  bool _showFilters = false;
+  bool _showFilters = true;
   String? _exportFeedback;
   bool _exportIsError = false;
 
-  void _selectReport(ContractReportType next) {
+  bool get _hasActiveFilters =>
+      _selectedReport != null ||
+      _dateWindow != 'All dates' ||
+      _lotFilter != 'All' ||
+      _roleFilter != 'All' ||
+      _statusFilter != 'All';
+
+  void _selectReport(ContractReportType? next) {
     setState(() {
-      _report = next;
-      // Reset status filter whenever switching report so an invalid status can never be sent.
+      _selectedReport = next;
       _statusFilter = 'All';
       _exportFeedback = null;
       _exportIsError = false;
     });
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _selectedReport = null;
+      _dateWindow = 'All dates';
+      _lotFilter = 'All';
+      _roleFilter = 'All';
+      _statusFilter = 'All';
+      _exportFeedback = null;
+      _exportIsError = false;
+    });
+  }
+
+  bool _matchesDateWindow(DateTime? timestampUtc) {
+    if (_dateWindow == 'All dates' || timestampUtc == null) return true;
+    final now = DateTime.now().toUtc();
+    final cutoff = switch (_dateWindow) {
+      'Today' => now.subtract(const Duration(hours: 24)),
+      'Last 7 Days' => now.subtract(const Duration(days: 7)),
+      _ => now.subtract(const Duration(days: 30)),
+    };
+    return timestampUtc.isAfter(cutoff);
+  }
+
+  bool _reportMatchesScope(ContractReportType report) {
+    if (_selectedReport != null && report != _selectedReport) {
+      return false;
+    }
+    if (_lotFilter != 'All') {
+      if (report != ContractReportType.parking &&
+          report != ContractReportType.access) {
+        return false;
+      }
+    }
+    if (_roleFilter != 'All') {
+      final matchesRoleReport = report == ContractReportType.users ||
+          report == ContractReportType.vehicles ||
+          (_roleFilter == 'guard' && report == ContractReportType.guards) ||
+          (_roleFilter == 'guest' && report == ContractReportType.guests);
+      if (!matchesRoleReport) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @override
@@ -92,108 +141,148 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }
     final sysState = ref.watch(sentryScenarioProvider);
     final ops = ref.watch(desktopOpsControllerProvider);
+    final isReal = ref.watch(appConfigProvider).isReal;
 
     final statusOptions = <String>[
       'All',
-      ..._report.allowedStatuses,
+      if (_selectedReport != null) ..._selectedReport!.allowedStatuses,
     ];
     final effectiveStatus =
         statusOptions.contains(_statusFilter) ? _statusFilter : 'All';
-    final isReal = ref.watch(appConfigProvider).isReal;
-    final liveQuery = (
-      report: _report,
-      lot: _lotFilter,
-      role: _roleFilter,
-      status: effectiveStatus,
-    );
-    final livePreviewAsync =
-        isReal ? ref.watch(_liveReportPreviewProvider(liveQuery)) : null;
 
-    final previewRows = isReal
-        ? (livePreviewAsync?.valueOrNull != null
-            ? _buildLivePreviewRows(_report, livePreviewAsync!.valueOrNull!)
-            : const <List<String>>[])
-        : _buildPreviewRows(_report, sysState, ops, effectiveStatus);
+    final candidateReports =
+        ContractReportType.values.where(_reportMatchesScope).toList();
+    final mockSections = <ContractReportType, List<List<String>>>{};
+    if (!isReal) {
+      for (final report in candidateReports) {
+        final rows = _buildPreviewRows(report, sysState, ops, effectiveStatus);
+        if (_selectedReport != null || !_hasActiveFilters || rows.length > 1) {
+          mockSections[report] = rows;
+        }
+      }
+    }
+    final visibleReports =
+        isReal ? candidateReports : mockSections.keys.toList();
+
+    final liveQuery = _selectedReport == null
+        ? null
+        : (
+            report: _selectedReport!,
+            lot: _lotFilter,
+            role: _roleFilter,
+            status: effectiveStatus,
+          );
+    final livePreviewAsync =
+        isReal && liveQuery != null
+            ? ref.watch(_liveReportPreviewProvider(liveQuery))
+            : null;
+    final singleReportRows = _selectedReport == null
+        ? const <List<String>>[]
+        : isReal
+            ? (livePreviewAsync?.valueOrNull != null
+                ? _buildLivePreviewRows(
+                    _selectedReport!,
+                    livePreviewAsync!.valueOrNull!,
+                  )
+                : const <List<String>>[])
+            : (mockSections[_selectedReport!] ?? const <List<String>>[]);
 
     return ScreenScaffold(
       children: [
         PageIntro(
           title: 'Reports',
-          subtitle: 'Preview campus records and export a report.',
+          subtitle:
+              'Showing all ${ContractReportType.values.length} campus reports by default — apply filters to hide unrelated sections.',
           actions: [
-            if (ref.watch(appConfigProvider).isReal)
+            if (isReal)
               TextButton.icon(
-                  icon: const Icon(Icons.bookmarks_outlined),
-                  label: const Text('Saved presets'),
-                  onPressed: () {
-                    final repo = ref.read(adminReportsRepositoryProvider);
-                    showRecordInspector(context,
-                        title: 'Saved presets',
-                        load: repo.listPresets,
-                        content: (ctx, data) => recordList(data.map((preset) {
-                              final type = ContractReportType.values
-                                  .where((r) => r.wireValue == preset.report)
-                                  .firstOrNull;
-                              final filters = preset.filters;
-                              final supported = filters.keys.every((k) =>
-                                      ['status', 'lot', 'role'].contains(k)) &&
-                                  (filters['lot'] == null ||
-                                      kCampusParkingLots.any((l) =>
-                                          l.lotCode == filters['lot'])) &&
-                                  (filters['role'] == null ||
-                                      [
-                                        'student',
-                                        'faculty',
-                                        'staff',
-                                        'guard',
-                                        'guest'
-                                      ].contains(filters['role'])) &&
-                                  (filters['status'] == null ||
-                                      type?.allowedStatuses
-                                              .contains(filters['status']) ==
-                                          true);
-                              return SentryRowTile(
-                                  title: preset.name,
-                                  subtitle: type?.label ?? preset.report,
-                                  onTap: type == null || !supported
-                                      ? null
-                                      : () {
-                                          Navigator.pop(ctx);
-                                          setState(() {
-                                            _report = type;
-                                            _statusFilter =
-                                                filters['status']?.toString() ??
-                                                    'All';
-                                            _lotFilter =
-                                                filters['lot']?.toString() ??
-                                                    'All';
-                                            _roleFilter =
-                                                filters['role']?.toString() ??
-                                                    'All';
-                                            _exportFeedback = null;
-                                          });
-                                        });
-                            }), empty: 'No saved report presets.'));
-                  }),
+                icon: const Icon(Icons.bookmarks_outlined),
+                label: const Text('Saved presets'),
+                onPressed: () {
+                  final repo = ref.read(adminReportsRepositoryProvider);
+                  showRecordInspector(
+                    context,
+                    title: 'Saved presets',
+                    load: repo.listPresets,
+                    content: (ctx, data) => recordList(
+                      data.map((preset) {
+                        final type = ContractReportType.values
+                            .where((r) => r.wireValue == preset.report)
+                            .firstOrNull;
+                        final filters = preset.filters;
+                        final supported = filters.keys.every(
+                                (k) => ['status', 'lot', 'role'].contains(k)) &&
+                            (filters['lot'] == null ||
+                                kCampusParkingLots.any(
+                                    (l) => l.lotCode == filters['lot'])) &&
+                            (filters['role'] == null ||
+                                [
+                                  'student',
+                                  'faculty',
+                                  'staff',
+                                  'guard',
+                                  'guest'
+                                ].contains(filters['role'])) &&
+                            (filters['status'] == null ||
+                                type?.allowedStatuses
+                                        .contains(filters['status']) ==
+                                    true);
+                        return SentryRowTile(
+                          title: preset.name,
+                          subtitle: type?.label ?? preset.report,
+                          onTap: type == null || !supported
+                              ? null
+                              : () {
+                                  Navigator.pop(ctx);
+                                  setState(() {
+                                    _selectedReport = type;
+                                    _statusFilter =
+                                        filters['status']?.toString() ?? 'All';
+                                    _lotFilter =
+                                        filters['lot']?.toString() ?? 'All';
+                                    _roleFilter =
+                                        filters['role']?.toString() ?? 'All';
+                                    _exportFeedback = null;
+                                  });
+                                },
+                        );
+                      }),
+                      empty: 'No saved report presets.',
+                    ),
+                  );
+                },
+              ),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 OutlinedButton.icon(
                   key: const Key('reports_export_csv_btn'),
-                  onPressed: _isExporting || profile == null
+                  onPressed: _isExporting || visibleReports.isEmpty
                       ? null
-                      : () => _exportReport(
-                          'csv', previewRows, profile, effectiveStatus),
+                      : () => _exportCurrentSelection(
+                            format: 'csv',
+                            visibleReports: visibleReports,
+                            mockSections: mockSections,
+                            singleLiveRows: singleReportRows,
+                            actor: profile,
+                            effectiveStatus: effectiveStatus,
+                          ),
                   icon: const Icon(Icons.table_chart_outlined, size: 17),
                   label: const Text('Export CSV'),
                 ),
                 FilledButton.icon(
                   key: const Key('reports_export_pdf_btn'),
-                  onPressed: _isExporting || profile == null
+                  onPressed: _isExporting || visibleReports.isEmpty
                       ? null
-                      : () => _exportReport(
-                          'pdf', previewRows, profile, effectiveStatus),
+                      : () => _exportCurrentSelection(
+                            format: 'pdf',
+                            visibleReports: visibleReports,
+                            mockSections: mockSections,
+                            singleLiveRows: singleReportRows,
+                            actor: profile,
+                            effectiveStatus: effectiveStatus,
+                          ),
                   icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
                   label: const Text('Export PDF'),
                 ),
@@ -215,6 +304,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           ),
         ],
         const SizedBox(height: 18),
+
+        // Filter toolbar (visible by default; filters dynamically hide unrelated reports)
         SentryCard(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -225,11 +316,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   final wide = constraints.maxWidth >= 640;
                   final selector = SizedBox(
                     width: wide ? 240 : double.infinity,
-                    child: DropdownButtonFormField<ContractReportType>(
+                    child: DropdownButtonFormField<ContractReportType?>(
                       key: const Key('report_selector'),
-                      initialValue: _report,
+                      initialValue: _selectedReport,
                       isExpanded: true,
                       selectedItemBuilder: (_) => [
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'All reports',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         for (final r in ContractReportType.values)
                           Align(
                             alignment: Alignment.centerLeft,
@@ -244,8 +342,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         isDense: true,
                       ),
                       items: [
+                        const DropdownMenuItem<ContractReportType?>(
+                          value: null,
+                          child: Text(
+                            'All reports',
+                            key: Key('report_preset_all'),
+                          ),
+                        ),
                         for (final report in ContractReportType.values)
-                          DropdownMenuItem(
+                          DropdownMenuItem<ContractReportType?>(
                             value: report,
                             child: Text(
                               report.label,
@@ -253,13 +358,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                             ),
                           ),
                       ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          _selectReport(value);
-                        }
-                      },
+                      onChanged: _selectReport,
                     ),
                   );
+
                   final filterActions = Wrap(
                     alignment: WrapAlignment.end,
                     spacing: 10,
@@ -267,14 +369,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       StatusPill(
-                        label: [
-                          _dateWindow,
-                          if (_lotFilter != 'All') _lotFilter,
-                          if (_roleFilter != 'All') _roleFilter,
-                          if (effectiveStatus != 'All') effectiveStatus,
-                        ].join(' · '),
-                        tone: PillTone.neutral,
+                        key: const Key('reports_visible_count_pill'),
+                        label:
+                            'Showing ${visibleReports.length} of ${ContractReportType.values.length} reports',
+                        tone: visibleReports.length ==
+                                ContractReportType.values.length
+                            ? PillTone.neutral
+                            : PillTone.crimson,
                       ),
+                      if (_hasActiveFilters)
+                        TextButton.icon(
+                          key: const Key('reports_reset_filters_btn'),
+                          onPressed: _resetFilters,
+                          icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                          label: const Text('Reset filters'),
+                        ),
                       OutlinedButton.icon(
                         key: const Key('report_filters_toggle'),
                         icon: const Icon(Icons.tune_rounded, size: 17),
@@ -284,6 +393,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       ),
                     ],
                   );
+
                   if (!wide) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -312,8 +422,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   );
                 },
               ),
-              if (_showFilters) const SizedBox(height: 14),
-              if (_showFilters)
+              if (_showFilters) ...[
+                const SizedBox(height: 14),
                 Align(
                   alignment: Alignment.centerRight,
                   child: Wrap(
@@ -325,7 +435,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         key: const Key('report_date_window_dropdown'),
                         label: 'Date range',
                         value: _dateWindow,
-                        items: const ['Today', 'Last 7 Days', 'Last 30 Days'],
+                        items: const [
+                          'All dates',
+                          'Today',
+                          'Last 7 Days',
+                          'Last 30 Days',
+                        ],
                         onChanged: (v) => setState(() => _dateWindow = v),
                       ),
                       _buildDropdownFilter(
@@ -352,7 +467,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         ],
                         onChanged: (v) => setState(() => _roleFilter = v),
                       ),
-                      if (_report.supportsStatusFilter)
+                      if (_selectedReport?.supportsStatusFilter ?? false)
                         _buildDropdownFilter(
                           key: const Key('report_status_dropdown'),
                           label: 'Status',
@@ -363,89 +478,60 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     ],
                   ),
                 ),
+              ],
             ],
           ),
         ),
+
         const SizedBox(height: 18),
-        SentryCard(
+
+        KeyedSubtree(
           key: const Key('reports_preview_table'),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SectionHeader(
-                title: 'Preview — ${_report.label}',
-                subtitle: isReal && livePreviewAsync?.isLoading == true
-                    ? 'Fetching live report rows…'
-                    : '${previewRows.length > 1 ? previewRows.length - 1 : 0} row(s) matching filters.',
-                trailing: isReal
-                    ? TextButton.icon(
-                        onPressed: () =>
-                            ref.invalidate(_liveReportPreviewProvider(liveQuery)),
-                        icon: const Icon(Icons.refresh_rounded, size: 17),
-                        label: const Text('Reload'),
-                      )
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              if (isReal &&
-                  livePreviewAsync?.isLoading == true &&
-                  livePreviewAsync?.valueOrNull == null)
-                const LinearProgressIndicator()
-              else if (isReal && livePreviewAsync?.hasError == true)
-                Callout(
-                  tone: PillTone.err,
-                  icon: Icons.error_outline_rounded,
-                  title: 'Live report preview unavailable',
-                  message: livePreviewAsync!.error.toString(),
-                  action: OutlinedButton(
-                    onPressed: () =>
-                        ref.invalidate(_liveReportPreviewProvider(liveQuery)),
-                    child: const Text('Retry'),
+          child: visibleReports.isEmpty
+              ? SentryCard(
+                  padding: const EdgeInsets.all(24),
+                  child: EmptyState(
+                    icon: Icons.filter_alt_off_outlined,
+                    title: 'No reports match these filters',
+                    message:
+                        'No report matches the current combination of type, lot, role, or status filters.',
+                    action: OutlinedButton.icon(
+                      onPressed: _resetFilters,
+                      icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                      label: const Text('Show all reports'),
+                    ),
                   ),
                 )
-              else if (previewRows.length <= 1)
-                const EmptyState(
-                  icon: Icons.assessment_outlined,
-                  title: 'No matching report rows',
-                  message:
-                      'Adjust your filters or wait for live telemetry to populate rows.',
-                )
-              else
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: DataTable(
-                    columns: [
-                      for (final h in previewRows.first)
-                        DataColumn(
-                          label: Text(
-                            h,
-                            style: SentryTheme.eyebrow(color: p.muted),
+              : isReal
+                  ? _buildRealReportsBody(
+                      context,
+                      p,
+                      visibleReports,
+                      livePreviewAsync,
+                      liveQuery,
+                      singleReportRows,
+                      profile,
+                      effectiveStatus,
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var idx = 0; idx < visibleReports.length; idx++) ...[
+                          if (idx > 0) const SizedBox(height: 14),
+                          _buildMockReportSectionCard(
+                            context,
+                            p,
+                            visibleReports[idx],
+                            mockSections[visibleReports[idx]] ?? const [],
+                            singleFocused: visibleReports.length == 1,
+                            actor: profile,
+                            effectiveStatus: effectiveStatus,
                           ),
-                        ),
-                    ],
-                    rows: [
-                      for (final row in previewRows.skip(1).take(15))
-                        DataRow(
-                          cells: [
-                            for (final cell in row)
-                              DataCell(
-                                Text(
-                                  cell,
-                                  style: SentryTheme.mono(
-                                    fontSize: 12.5,
-                                    color: p.text,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+                        ],
+                      ],
+                    ),
         ),
+
         const SizedBox(height: 18),
         SentryCard(
           key: const Key('reports_export_history_table'),
@@ -455,62 +541,69 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             children: [
               SectionHeader(
                 title: 'Export history',
-                trailing: ref.watch(appConfigProvider).isReal
+                trailing: isReal
                     ? TextButton(
                         onPressed: () {
                           final repo = ref.read(adminReportsRepositoryProvider);
-                          showRecordInspector(context,
-                              title: 'Recent exports',
-                              load: () => repo.listExports(limit: 50),
-                              content: (ctx, data) => recordList(
-                                  data.map((job) => SentryRowTile(
-                                          title:
-                                              '${job.report} · ${job.format.toUpperCase()}',
-                                          subtitle: job.status,
-                                          actions: [
-                                            if (job.status == 'ready')
-                                              IconButton(
-                                                  tooltip: 'Save export',
-                                                  icon: const Icon(
-                                                      Icons.download_outlined),
-                                                  onPressed: () async {
-                                                    try {
-                                                      final dest =
-                                                          await getSaveLocation(
-                                                              suggestedName:
-                                                                  'sentry-report.${job.format == 'pdf' ? 'pdf' : 'csv'}');
-                                                      if (dest == null) {
-                                                        return;
-                                                      }
-                                                      final response =
-                                                          await repo
-                                                              .downloadExport(
-                                                                  job.exportId);
-                                                      if (!response.ok ||
-                                                          response.data ==
-                                                              null) {
-                                                        throw StateError(
-                                                            'Download unavailable');
-                                                      }
-                                                      await File(dest.path)
-                                                          .writeAsBytes(
-                                                              response.data!);
-                                                      if (ctx.mounted) {
-                                                        showSentryToast(ctx,
-                                                            'Report saved');
-                                                      }
-                                                    } catch (_) {
-                                                      if (ctx.mounted) {
-                                                        showSentryToast(ctx,
-                                                            'Unable to save report',
-                                                            tone: PillTone.err);
-                                                      }
-                                                    }
-                                                  }),
-                                          ])),
-                                  empty: 'No export jobs.'));
+                          showRecordInspector(
+                            context,
+                            title: 'Recent exports',
+                            load: () => repo.listExports(limit: 50),
+                            content: (ctx, data) => recordList(
+                              data.map((job) => SentryRowTile(
+                                    title:
+                                        '${job.report} · ${job.format.toUpperCase()}',
+                                    subtitle: job.status,
+                                    actions: [
+                                      if (job.status == 'ready')
+                                        IconButton(
+                                          tooltip: 'Save export',
+                                          icon: const Icon(
+                                              Icons.download_outlined),
+                                          onPressed: () async {
+                                            try {
+                                              final dest =
+                                                  await getSaveLocation(
+                                                suggestedName:
+                                                    'sentry-report.${job.format == 'pdf' ? 'pdf' : 'csv'}',
+                                              );
+                                              if (dest == null) {
+                                                return;
+                                              }
+                                              final response =
+                                                  await repo.downloadExport(
+                                                      job.exportId);
+                                              if (!response.ok ||
+                                                  response.data == null) {
+                                                throw StateError(
+                                                    'Download unavailable');
+                                              }
+                                              await File(dest.path)
+                                                  .writeAsBytes(
+                                                      response.data!);
+                                              if (ctx.mounted) {
+                                                showSentryToast(
+                                                    ctx, 'Report saved');
+                                              }
+                                            } catch (_) {
+                                              if (ctx.mounted) {
+                                                showSentryToast(
+                                                  ctx,
+                                                  'Unable to save report',
+                                                  tone: PillTone.err,
+                                                );
+                                              }
+                                            }
+                                          },
+                                        ),
+                                    ],
+                                  )),
+                              empty: 'No export jobs.',
+                            ),
+                          );
                         },
-                        child: const Text('Recent exports'))
+                        child: const Text('Recent exports'),
+                      )
                     : null,
                 subtitle: 'CSV and PDF exports generated in this session.',
               ),
@@ -574,6 +667,251 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ),
       ],
     );
+  }
+
+  Widget _buildRealReportsBody(
+    BuildContext context,
+    SentryPalette p,
+    List<ContractReportType> visibleReports,
+    AsyncValue<Map<String, dynamic>>? livePreviewAsync,
+    _LiveReportQuery? liveQuery,
+    List<List<String>> singleReportRows,
+    dynamic actor,
+    String effectiveStatus,
+  ) {
+    if (_selectedReport != null) {
+      final report = _selectedReport!;
+      return SentryCard(
+        key: Key('report_section_${report.wireValue}'),
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SectionHeader(
+              title: report.label,
+              subtitle: livePreviewAsync?.isLoading == true
+                  ? 'Fetching live report rows…'
+                  : '${singleReportRows.length > 1 ? singleReportRows.length - 1 : 0} row(s) matching filters.',
+              trailing: TextButton.icon(
+                onPressed: liveQuery == null
+                    ? null
+                    : () =>
+                        ref.invalidate(_liveReportPreviewProvider(liveQuery)),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: const Text('Reload'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (livePreviewAsync?.isLoading == true &&
+                livePreviewAsync?.valueOrNull == null)
+              const LinearProgressIndicator()
+            else if (livePreviewAsync?.hasError == true)
+              Callout(
+                tone: PillTone.err,
+                icon: Icons.error_outline_rounded,
+                title: 'Live report preview unavailable',
+                message: livePreviewAsync!.error.toString(),
+                action: OutlinedButton(
+                  onPressed: liveQuery == null
+                      ? null
+                      : () =>
+                          ref.invalidate(_liveReportPreviewProvider(liveQuery)),
+                  child: const Text('Retry'),
+                ),
+              )
+            else if (singleReportRows.length <= 1)
+              const EmptyState(
+                icon: Icons.assessment_outlined,
+                title: 'No matching report rows',
+                message:
+                    'Adjust your filters or wait for live telemetry to populate rows.',
+              )
+            else
+              _buildDataTable(p, singleReportRows, maxRows: 15),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < visibleReports.length; i++) ...[
+          if (i > 0) const SizedBox(height: 12),
+          Builder(
+            builder: (context) {
+              final report = visibleReports[i];
+              return SentryCard(
+                key: Key('report_section_${report.wireValue}'),
+                padding: const EdgeInsets.all(18),
+                child: SentryRowTile(
+                  title: report.label,
+                  subtitle: _reportDescription(report),
+                  actions: [
+                    OutlinedButton.icon(
+                      onPressed: () => _selectReport(report),
+                      icon: const Icon(Icons.visibility_outlined, size: 16),
+                      label: const Text('Preview rows'),
+                    ),
+                    OutlinedButton(
+                      onPressed: _isExporting
+                          ? null
+                          : () => _exportSingleReport(
+                                report: report,
+                                format: 'csv',
+                                rows: const [],
+                                actor: actor,
+                                effectiveStatus: effectiveStatus,
+                              ),
+                      child: const Text('CSV'),
+                    ),
+                    FilledButton(
+                      onPressed: _isExporting
+                          ? null
+                          : () => _exportSingleReport(
+                                report: report,
+                                format: 'pdf',
+                                rows: const [],
+                                actor: actor,
+                                effectiveStatus: effectiveStatus,
+                              ),
+                      child: const Text('PDF'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildMockReportSectionCard(
+    BuildContext context,
+    SentryPalette p,
+    ContractReportType report,
+    List<List<String>> rows, {
+    required bool singleFocused,
+    required dynamic actor,
+    required String effectiveStatus,
+  }) {
+    final rowCount = rows.length > 1 ? rows.length - 1 : 0;
+    return SentryCard(
+      key: Key('report_section_${report.wireValue}'),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: report.label,
+            subtitle:
+                '${_reportDescription(report)} · $rowCount matching row(s)',
+            trailing: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.end,
+                children: [
+                if (!singleFocused)
+                  TextButton(
+                    key: Key('report_focus_${report.wireValue}'),
+                    onPressed: () => _selectReport(report),
+                    child: const Text('Focus report'),
+                  ),
+                OutlinedButton(
+                  onPressed: _isExporting || rowCount == 0
+                      ? null
+                      : () => _exportSingleReport(
+                            report: report,
+                            format: 'csv',
+                            rows: rows,
+                            actor: actor,
+                            effectiveStatus: effectiveStatus,
+                          ),
+                  child: const Text('CSV'),
+                ),
+                OutlinedButton(
+                  onPressed: _isExporting || rowCount == 0
+                      ? null
+                      : () => _exportSingleReport(
+                            report: report,
+                            format: 'pdf',
+                            rows: rows,
+                            actor: actor,
+                            effectiveStatus: effectiveStatus,
+                          ),
+                  child: const Text('PDF'),
+                ),
+              ],
+            ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (rowCount == 0)
+            const EmptyState(
+              icon: Icons.assessment_outlined,
+              title: 'No matching rows',
+              message: 'Try adjusting the filters above.',
+            )
+          else
+            _buildDataTable(p, rows, maxRows: singleFocused ? 15 : 5),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDataTable(
+    SentryPalette p,
+    List<List<String>> rows, {
+    required int maxRows,
+  }) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
+        columns: [
+          for (final h in rows.first)
+            DataColumn(
+              label: Text(
+                h,
+                style: SentryTheme.eyebrow(color: p.muted),
+              ),
+            ),
+        ],
+        rows: [
+          for (final row in rows.skip(1).take(maxRows))
+            DataRow(
+              cells: [
+                for (final cell in row)
+                  DataCell(
+                    Text(
+                      cell,
+                      style: SentryTheme.mono(
+                        fontSize: 12.5,
+                        color: p.text,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _reportDescription(ContractReportType report) {
+    return switch (report) {
+      ContractReportType.access => 'Campus gate entry and exit stays',
+      ContractReportType.cases => 'Gate review cases and guard outcomes',
+      ContractReportType.devices => 'Camera, RFID, and barrier device health',
+      ContractReportType.guards => 'Security guard roster and gate assignments',
+      ContractReportType.guests => 'Guest visit requests and pass status',
+      ContractReportType.parking => 'Lot B1–B5 capacity and bay utilization',
+      ContractReportType.rfid => 'Registered RFID tags and assignments',
+      ContractReportType.users => 'Directory accounts and enrollment state',
+      ContractReportType.vehicles => 'Registered cars and motorcycles',
+    };
   }
 
   Widget _buildDropdownFilter({
@@ -671,6 +1009,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           if (_lotFilter != 'All' && v.lotCode != _lotFilter) {
             return false;
           }
+          if (!_matchesDateWindow(v.enteredAtUtc)) {
+            return false;
+          }
           return true;
         });
         return [
@@ -694,11 +1035,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ];
       case ContractReportType.devices:
         return [
-          const ['Code', 'Producer', 'Kind', 'Location', 'Status'],
+          const ['Code', 'Device', 'Kind', 'Location', 'Status'],
           for (final d in sys.devices)
             [
               d.deviceCode,
-              d.producerId,
+              d.displayName
+                  .replaceAll(RegExp(r'\s*\([^)]*(?:YOLO|OCR|ArcFace)[^)]*\)'), '')
+                  .trim(),
               d.deviceType,
               d.locationLabel,
               d.effectiveStatus(),
@@ -774,9 +1117,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ],
         ];
       case ContractReportType.guests:
-        final reqs = ops.guestVisitRequests.where(
-          (g) => statusFilter == 'All' || g.status == statusFilter,
-        );
+        final reqs = ops.guestVisitRequests.where((g) {
+          if (statusFilter != 'All' && g.status != statusFilter) return false;
+          if (!_matchesDateWindow(g.windowStartUtc)) return false;
+          return true;
+        });
         return [
           const ['Guest', 'Contact (Masked)', 'Host', 'Plate', 'Status'],
           for (final g in reqs)
@@ -800,7 +1145,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             [
               c.reviewCaseId,
               c.plateText ?? c.rfidUid ?? 'Unknown',
-              c.reasonMessage,
+              c.reasonCode.replaceAll('_', ' ').toLowerCase(),
               c.outcome,
               c.isResolved ? (c.resolvedAction ?? 'resolved') : 'open',
             ],
@@ -808,12 +1153,119 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }
   }
 
-  Future<void> _exportReport(
-    String format,
-    List<List<String>> rows,
-    dynamic actor,
-    String effectiveStatus,
-  ) async {
+  Future<void> _exportCurrentSelection({
+    required String format,
+    required List<ContractReportType> visibleReports,
+    required Map<ContractReportType, List<List<String>>> mockSections,
+    required List<List<String>> singleLiveRows,
+    required dynamic actor,
+    required String effectiveStatus,
+  }) async {
+    if (_selectedReport != null) {
+      await _exportSingleReport(
+        report: _selectedReport!,
+        format: format,
+        rows: singleLiveRows,
+        actor: actor,
+        effectiveStatus: effectiveStatus,
+      );
+      return;
+    }
+
+    if (ref.read(appConfigProvider).isReal) {
+      await _exportSingleReport(
+        report: visibleReports.first,
+        format: format,
+        rows: const [],
+        actor: actor,
+        effectiveStatus: effectiveStatus,
+      );
+      return;
+    }
+
+    final combinedRows = <List<String>>[
+      const ['Report', 'Details'],
+      for (final r in visibleReports)
+        for (final row in (mockSections[r] ?? const <List<String>>[]).skip(1))
+          [r.label, row.join(' | ')],
+    ];
+    await _exportCombinedMockReport(
+      format: format,
+      rows: combinedRows,
+      actor: actor,
+      visibleCount: visibleReports.length,
+    );
+  }
+
+  Future<void> _exportCombinedMockReport({
+    required String format,
+    required List<List<String>> rows,
+    required dynamic actor,
+    required int visibleCount,
+  }) async {
+    setState(() {
+      _isExporting = true;
+      _exportIsError = false;
+      _exportFeedback = null;
+    });
+
+    final ext = format.toLowerCase();
+    final fileName =
+        'sentry_all_reports_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final Uint8List bytes;
+    if (ext == 'csv') {
+      final csvText = rows
+          .map((r) => r.map((c) => '"${c.replaceAll('"', '""')}"').join(','))
+          .join('\r\n');
+      bytes = Uint8List.fromList(utf8.encode('$csvText\r\n'));
+    } else {
+      final now = DateTime.now().toUtc();
+      bytes = LocalReportGenerator.generatePdfBytes(
+        scope: ReportExportScope.parkingUtilization,
+        state: ref.read(sentryScenarioProvider),
+        dateFromUtc: now.subtract(const Duration(days: 7)),
+        dateToUtc: now,
+      );
+    }
+
+    String? savedPath;
+    final override = ref.read(reportSaveFileOverrideProvider);
+    if (override != null) {
+      savedPath = await override(fileName, bytes);
+    } else {
+      final location = await getSaveLocation(suggestedName: fileName);
+      if (location != null) {
+        await File(location.path).writeAsBytes(bytes);
+        savedPath = location.path;
+      }
+    }
+
+    if (!mounted) return;
+    if (savedPath != null) {
+      ref.read(desktopOpsControllerProvider.notifier).recordReportExport(
+            presetLabel: 'All reports ($visibleCount)',
+            format: format,
+            filterSummary:
+                'Window=$_dateWindow, Lot=$_lotFilter, Role=$_roleFilter',
+            actor: actor,
+          );
+    }
+    setState(() {
+      _isExporting = false;
+      _exportIsError = false;
+      _exportFeedback = savedPath != null
+          ? 'Saved ${format.toUpperCase()} bundle to $savedPath (${bytes.length} bytes).'
+          : 'Export cancelled.';
+    });
+  }
+
+  Future<void> _exportSingleReport({
+    required ContractReportType report,
+    required String format,
+    required List<List<String>> rows,
+    required dynamic actor,
+    required String effectiveStatus,
+  }) async {
     setState(() {
       _isExporting = true;
       _exportIsError = false;
@@ -822,19 +1274,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     final ext = format.toLowerCase();
     var fileName =
-        'sentry_${_report.wireValue}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+        'sentry_${report.wireValue}_${DateTime.now().millisecondsSinceEpoch}.$ext';
     final config = ref.read(appConfigProvider);
     Uint8List? bytes;
 
     if (config.isReal) {
       final reportsRepo = ref.read(adminReportsRepositoryProvider);
       final reqRes = await reportsRepo.requestExport(
-        report: _report,
+        report: report,
         request: AdminReportExportRequest(
           format: ext,
           lot: _lotFilter == 'All' ? null : _lotFilter,
           role: _roleFilter == 'All' ? null : _roleFilter,
-          status: _report.supportsStatusFilter && effectiveStatus != 'All'
+          status: report.supportsStatusFilter && effectiveStatus != 'All'
               ? effectiveStatus
               : null,
         ),
@@ -845,7 +1297,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           _isExporting = false;
           _exportIsError = true;
           _exportFeedback =
-              '${reqRes.error?.code ?? 'EXPORT_FAILED'}: ${reqRes.error?.message ?? 'Unable to queue report export.'} [Request ID: ${reqRes.meta.requestId}]';
+              '${reqRes.error?.code ?? 'EXPORT_FAILED'}: ${reqRes.error?.message ?? 'Unable to queue report export.'}';
         });
         return;
       }
@@ -857,7 +1309,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           _isExporting = false;
           _exportIsError = true;
           _exportFeedback =
-              '${polled.error?.code ?? 'EXPORT_DOWNLOAD_FAILED'}: ${polled.error?.message ?? 'Export download failed.'} [Request ID: ${polled.meta.requestId}]';
+              '${polled.error?.code ?? 'EXPORT_DOWNLOAD_FAILED'}: ${polled.error?.message ?? 'Export download failed.'}';
         });
         return;
       }
@@ -898,9 +1350,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     if (!mounted) return;
     if (savedPath != null) {
       final summary =
-          'Window=$_dateWindow, Lot=$_lotFilter, Role=$_roleFilter${_report.supportsStatusFilter ? ', Status=$effectiveStatus' : ''}';
+          'Window=$_dateWindow, Lot=$_lotFilter, Role=$_roleFilter${report.supportsStatusFilter ? ', Status=$effectiveStatus' : ''}';
       ref.read(desktopOpsControllerProvider.notifier).recordReportExport(
-            presetLabel: _report.label,
+            presetLabel: report.label,
             format: format,
             filterSummary: summary,
             actor: actor,

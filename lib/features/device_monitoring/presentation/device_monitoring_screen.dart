@@ -127,11 +127,17 @@ class DeviceMonitoringScreen extends ConsumerWidget {
     );
   }
 
+  static String _friendlyDeviceName(DeviceDto dev) {
+    return dev.displayName
+        .replaceAll(RegExp(r'\s*\([^)]*(?:YOLO|OCR|ArcFace)[^)]*\)'), '')
+        .trim();
+  }
+
   void _showDeviceDetails(BuildContext context, DeviceDto dev) {
     final status = dev.effectiveStatus();
     showDetailsSheet<void>(
       context,
-      title: '${dev.deviceCode} · ${dev.displayName}',
+      title: '${dev.deviceCode} · ${_friendlyDeviceName(dev)}',
       subtitle: dev.locationLabel,
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -150,22 +156,13 @@ class DeviceMonitoringScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 18),
-          const SectionHeader(title: 'Producer & firmware'),
+          const SectionHeader(title: 'Device summary'),
           const SizedBox(height: 8),
-          KeyValueRow(label: 'Producer ID', value: dev.producerId, mono: true),
-          KeyValueRow(label: 'Device type', value: dev.deviceType, mono: true),
+          KeyValueRow(label: 'Location', value: dev.locationLabel),
+          KeyValueRow(label: 'Type', value: dev.deviceType),
           KeyValueRow(
-            label: 'Software version',
+            label: 'Version',
             value: dev.softwareVersion,
-            mono: true,
-          ),
-          KeyValueRow(label: 'Boot ID', value: dev.bootId, mono: true),
-          const SizedBox(height: 18),
-          const SectionHeader(title: 'Heartbeat telemetry'),
-          const SizedBox(height: 8),
-          KeyValueRow(
-            label: 'Sequence number',
-            value: '#${dev.sequenceNumber}',
             mono: true,
           ),
           KeyValueRow(
@@ -176,24 +173,8 @@ class DeviceMonitoringScreen extends ConsumerWidget {
             mono: true,
           ),
           KeyValueRow(
-            label: 'Last heartbeat',
+            label: 'Last seen',
             value: ManilaTime.formatDateTime(dev.lastReceivedAtUtc),
-            mono: true,
-          ),
-          const SizedBox(height: 18),
-          const SectionHeader(title: 'Capabilities'),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final cap in dev.capabilities)
-                StatusPill(
-                  label: cap,
-                  tone: PillTone.info,
-                  monospace: true,
-                ),
-            ],
           ),
         ],
       ),
@@ -298,7 +279,7 @@ class _DeviceRowCard extends ConsumerWidget {
                           runSpacing: 4,
                           children: [
                             Text(
-                              device.displayName,
+                              DeviceMonitoringScreen._friendlyDeviceName(device),
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             StatusPill.fromDeviceStatus(status),

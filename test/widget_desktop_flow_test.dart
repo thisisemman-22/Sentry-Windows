@@ -40,19 +40,21 @@ void main() {
     await tester.tap(find.byKey(const Key('nav_tab_monitoring')));
     await tester.pump();
 
-    // Verify face_similarity_score is displayed strictly as cosine similarity, never as %
-    final details = find.text('Vehicle verification details');
-    await tester.ensureVisible(details);
-    await tester.tap(details);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    final cosineFinder = find.byKey(const Key('face_cosine_similarity_value'));
-    expect(cosineFinder, findsOneWidget);
-    final cosineText = tester.widget<Text>(cosineFinder).data ?? '';
-    expect(cosineText, contains('cosine similarity'));
-    expect(cosineText.contains('%'), isFalse);
+    // Verify unified Entry Gate & Exit Gate (cars & motorcycles combined),
+    // and verify technical jargon (cosine similarity, 3-way check, Technical details) is gone.
+    expect(find.text('Entry Gate'), findsOneWidget);
+    expect(find.text('Exit Gate'), findsOneWidget);
+    expect(find.text('Car entry'), findsNothing);
+    expect(find.text('Motorcycle entry'), findsNothing);
+    expect(find.text('Technical details'), findsNothing);
+    expect(find.textContaining('cosine similarity'), findsNothing);
+    expect(find.textContaining('3-way check'), findsNothing);
 
-    // Verify Confirm Vehicle Crossed Gate button is present for allowed attempt
+    final identityFinder = find.byKey(const Key('gate_identity_check_status'));
+    expect(identityFinder, findsOneWidget);
+    expect(find.byKey(const Key('face_cosine_similarity_value')), findsNothing);
+
+    // Verify Confirm entry button is present for allowed attempt
     expect(
       find.byKey(const Key('confirm_vehicle_crossed_button')),
       findsOneWidget,

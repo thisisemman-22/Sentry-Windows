@@ -313,71 +313,40 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isNarrow = constraints.maxWidth < 640;
-              final buttons = Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  IconButton(
-                    tooltip: 'Inspect raw IDs and evidence envelope',
-                    onPressed: () =>
-                        _showCaseTechnicalSheet(context, selectedItem),
-                    icon: const Icon(Icons.info_outline_rounded),
-                  ),
-                ],
-              );
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      PlateBadge(
-                        plateText: selectedItem.plateText,
-                        rfidUid: selectedItem.rfidUid,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PlateBadge(
+                plateText: selectedItem.plateText,
+                rfidUid: selectedItem.rfidUid,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _humanReasonTitle(selectedItem.reasonCode),
+                      style: SentryTheme.display(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _humanReasonTitle(selectedItem.reasonCode),
-                              style: SentryTheme.display(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                color: p.text,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _laneLabel(selectedItem.laneId),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!isNarrow) ...[
-                        const SizedBox(width: 12),
-                        buttons,
-                      ],
-                    ],
-                  ),
-                  if (isNarrow) ...[
-                    const SizedBox(height: 12),
-                    buttons,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _laneLabel(selectedItem.laneId),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ],
-                ],
-              );
-            },
+                ),
+              ),
+            ],
           ),
 
           const SizedBox(height: 16),
           Text(
-            selectedItem.reasonMessage,
+            _plainCaseSummary(selectedItem),
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                   color: p.slate,
                 ),
@@ -388,18 +357,17 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
               selectedItem.isAttemptExpired()) ...[
             Container(
               key: const Key('hard_denial_security_callout'),
-              child: Callout(
+              child: const Callout(
                 tone: PillTone.err,
                 icon: Icons.gpp_bad_outlined,
                 title: 'Approval locked for security denials',
                 message:
-                    'Hard security denials (${selectedItem.reasonCode}) and expired holds cannot be overridden into an active visit. You may record a denial or escalate to an administrator.',
+                    'Security denials and expired holds cannot be overridden into an active visit. Record a denial or escalate to an administrator.',
               ),
             ),
             const SizedBox(height: 20),
           ],
 
-          // Concise 3-row summary (IDs hidden in Info sheet)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
@@ -417,15 +385,11 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
                 KeyValueRow(
                   label: 'Vehicle',
                   value:
-                      '${selectedItem.vehicleCode ?? 'Unregistered'} · ${selectedItem.vehicleType}',
-                  mono: true,
+                      '${selectedItem.vehicleCode ?? 'Unregistered'} · ${selectedItem.vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car'}',
                 ),
                 KeyValueRow(
-                  label: 'Face match score',
-                  value: selectedItem.faceSimilarityScore != null
-                      ? '${selectedItem.faceSimilarityScore!.toStringAsFixed(2)} cosine similarity'
-                      : 'Not applicable',
-                  mono: true,
+                  label: 'Face check',
+                  value: _plainFaceCheck(selectedItem),
                 ),
               ],
             ),
@@ -568,56 +532,42 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
     );
   }
 
-  void _showCaseTechnicalSheet(
-    BuildContext context,
-    GuardReviewQueueItem item,
-  ) {
-    showDetailsSheet<void>(
-      context,
-      title: 'Case ${item.reviewCaseId}',
-      subtitle: 'Raw contract identifiers and optimistic concurrency state.',
-      builder: (ctx) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          KeyValueRow(
-            label: 'Reason code',
-            value: item.reasonCode,
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'Correlation ID',
-            value: item.correlationId,
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'Decision ID',
-            value: item.decisionId,
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'Expected version',
-            value: 'v$_capturedExpectedVersion',
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'Server version',
-            value: 'v${item.currentAttemptVersion}',
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'Evidence events',
-            value: item.evidenceEventIds.join('\n'),
-            mono: true,
-          ),
-          if (item.supersedingDecisionId != null)
-            KeyValueRow(
-              label: 'Superseding decision',
-              value: item.supersedingDecisionId!,
-              mono: true,
-            ),
-        ],
-      ),
-    );
+  static String _plainFaceCheck(GuardReviewQueueItem item) {
+    final score = item.faceSimilarityScore;
+    if (item.laneId.endsWith('-out') || score == null) {
+      return 'Not needed';
+    }
+    if (score >= 0.72) return 'Matched';
+    if (score >= 0.50) return 'Uncertain — inspect driver ID';
+    return 'Mismatch';
+  }
+
+  static String _plainCaseSummary(GuardReviewQueueItem item) {
+    final raw = item.reasonMessage;
+    final hasJargon = raw.contains('OCR') ||
+        raw.contains('ArcFace') ||
+        raw.contains('cosine') ||
+        raw.contains('T13:') ||
+        raw.contains('3-way');
+    if (!hasJargon && raw.trim().isNotEmpty) {
+      return raw;
+    }
+    switch (item.reasonCode) {
+      case 'IDENTITY_UNCERTAIN':
+        return 'The camera could not read the plate or face clearly. Verify the driver ID and vehicle before deciding.';
+      case 'UNMATCHED_PLATE':
+        return 'No matching plate record was confirmed. Inspect the vehicle registration before allowing entry.';
+      case 'IDENTITY_MISMATCH':
+        return 'The driver at the gate does not match the registered owner of this vehicle.';
+      case 'UNKNOWN_CREDENTIAL':
+        return 'This plate or RFID tag is not registered in the directory.';
+      case 'LOT_B5_OVERFLOW_EXIT':
+        return 'Vehicle is leaving overflow Lot B5 and needs guard sign-off to close the visit.';
+      case 'GUEST_PLATE_MISMATCH':
+        return 'The guest plate differs from the pass or is shared by two bookings. Verify the guest pass.';
+      default:
+        return 'Please inspect the driver and vehicle at the gate before recording a decision.';
+    }
   }
 
   static String _humanReasonTitle(String code) {
@@ -648,13 +598,11 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
   static String _laneLabel(String laneId) {
     switch (laneId) {
       case 'lane-car-in':
-        return 'Car entry lane';
-      case 'lane-car-out':
-        return 'Car exit lane';
       case 'lane-moto-in':
-        return 'Motorcycle entry lane';
+        return 'Entry Gate';
+      case 'lane-car-out':
       case 'lane-moto-out':
-        return 'Motorcycle exit lane';
+        return 'Exit Gate';
       default:
         return laneId;
     }

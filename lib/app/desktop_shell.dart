@@ -340,16 +340,7 @@ class _Sidebar extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (var i = 0; i < visibleTabs.length; i++) ...[
-                          if (_sectionLabelFor(visibleTabs[i],
-                                  isAdmin: profile.role.isAdmin) !=
-                              null)
-                            _NavSectionLabel(
-                              label: _sectionLabelFor(
-                                visibleTabs[i],
-                                isAdmin: profile.role.isAdmin,
-                              )!,
-                              collapsed: collapsed,
-                            ),
+                          if (i > 0) const SizedBox(height: 2),
                           _NavItem(
                             key: Key('nav_tab_${visibleTabs[i].name}'),
                             tab: visibleTabs[i],
@@ -527,42 +518,6 @@ class _Sidebar extends ConsumerWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-String? _sectionLabelFor(DesktopNavTab tab, {required bool isAdmin}) {
-  if (!isAdmin) return null;
-  return switch (tab) {
-    DesktopNavTab.dashboard => 'OPERATIONS',
-    DesktopNavTab.users => 'DIRECTORY & FLEET',
-    DesktopNavTab.audit => 'SYSTEM',
-    _ => null,
-  };
-}
-
-class _NavSectionLabel extends StatelessWidget {
-  final String label;
-  final bool collapsed;
-  const _NavSectionLabel({required this.label, required this.collapsed});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    if (collapsed) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 20),
-        child: Divider(height: 1, color: p.line),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 18, 8, 7),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: SentryTheme.eyebrow(color: p.muted),
       ),
     );
   }
@@ -1173,9 +1128,9 @@ class _TopBar extends ConsumerWidget {
                       ),
               ),
               const SizedBox(width: 8),
-              // When in Developer Test Mode (isMock), show the Demo pill that opens demo controls.
-              // In production mode (real), show ONLY ONE calm Manila clock with no extra timestamps.
-              if (config.isMock)
+              // When in Developer Test Mode (isMock), show the Demo pill alongside
+              // the single calm local clock chip in the top bar.
+              if (config.isMock) ...[
                 Tooltip(
                   message: 'Developer test mode · open simulator tools',
                   child: Material(
@@ -1217,9 +1172,12 @@ class _TopBar extends ConsumerWidget {
                       ),
                     ),
                   ),
-                )
-              else if (!isMobile)
+                ),
+                if (!isMobile) const SizedBox(width: 8),
+              ],
+              if (!isMobile)
                 Container(
+                  key: const Key('topbar_local_clock'),
                   height: 34,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   alignment: Alignment.center,

@@ -103,7 +103,7 @@ void main() {
   });
 
   group('UI Revamp Behavioral Invariants', () {
-    testWidgets('TopBar renders strictly one live UTC+8 clock and Overview opens Parking Map cleanly', (tester) async {
+    testWidgets('TopBar keeps clean local clock without UTC suffix and flat sidebar without section dividers', (tester) async {
       tester.view.physicalSize = const Size(1600, 960);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -156,10 +156,17 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 280));
 
-      // Strictly one UTC+8 clock rendered across the shell & overview
-      expect(find.textContaining('UTC+8'), findsOneWidget);
+      // Local Philippine time chip renders cleanly without UTC suffixes
+      expect(find.byKey(const Key('topbar_local_clock')), findsOneWidget);
+      expect(find.textContaining('UTC'), findsNothing);
+      expect(find.textContaining('PHT'), findsNothing);
       expect(find.textContaining('Latest at'), findsNothing);
       expect(find.textContaining('synced'), findsNothing);
+
+      // Flat sidebar: no OPERATIONS / DIRECTORY & FLEET / SYSTEM section headers
+      expect(find.text('OPERATIONS'), findsNothing);
+      expect(find.text('DIRECTORY & FLEET'), findsNothing);
+      expect(find.text('SYSTEM'), findsNothing);
 
       // Actionable tactical map button navigates to Parking map
       final openMapBtn = find.byKey(const Key('overview_open_parking_map_btn'));
@@ -168,6 +175,52 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 280));
       expect(find.text('Parking map'), findsOneWidget);
+    });
+
+    testWidgets('Reports defaults to All reports and filters dynamically hide unrelated sections', (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            devModeUnlockedProvider.overrideWith((ref) => true),
+          ],
+          child: const SentryDesktopApp(),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('persona_admin_chip')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+
+      // Local clock also stays visible alongside Demo badge in Demo mode
+      expect(find.byKey(const Key('open_demo_controls_button')), findsOneWidget);
+      expect(find.byKey(const Key('topbar_local_clock')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('nav_tab_reports')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+
+      // Default view shows all existing report sections without pre-filtering
+      expect(find.text('Showing 9 of 9 reports'), findsOneWidget);
+      expect(find.byKey(const Key('report_section_parking')), findsOneWidget);
+      expect(find.byKey(const Key('report_section_users')), findsOneWidget);
+
+      // Filtering by Lot B1 hides unrelated reports such as Users and keeps Parking visible
+      await tester.tap(find.byKey(const Key('report_lot_dropdown')));
+      await tester.pump();
+      await tester.tap(find.text('B1').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byKey(const Key('report_section_parking')), findsOneWidget);
+      expect(find.byKey(const Key('report_section_users')), findsNothing);
     });
 
     testWidgets('LotBlueprintCanvas passes plain mouse wheel scroll to page and zooms only on Ctrl+Scroll', (tester) async {
