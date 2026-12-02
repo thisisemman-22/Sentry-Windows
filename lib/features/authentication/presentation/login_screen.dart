@@ -194,60 +194,195 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Widget _buildEditorialLeft(BuildContext context, {required bool compact}) {
     final logo = GestureDetector(
-        key: const Key('login_logo_hero'),
-        behavior: HitTestBehavior.opaque,
-        onTap: _handleLogoTap,
-        child: compact
-            ? const SentryInteractiveLogo(size: 44)
-            : const SentryInteractiveLogo(size: 68));
+      key: const Key('login_logo_hero'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _handleLogoTap,
+      child: compact
+          ? const SentryInteractiveLogo(size: 42)
+          : const SentryInteractiveLogo(size: 64),
+    );
     if (compact) {
-      return Row(children: [
-        logo,
-        const SizedBox(width: 12),
-        Text('SENTRY',
-            style: SentryTheme.display(
-                fontSize: 24, color: SentryPalette.of(context).text))
-      ]);
+      return Row(
+        children: [
+          logo,
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'SENTRY',
+                style: SentryTheme.display(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: SentryPalette.of(context).text,
+                ),
+              ),
+              Text(
+                'Batangas State University · Alangilan',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: SentryPalette.of(context).muted,
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
     }
     return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-            height: 440,
-            child: Stack(fit: StackFit.expand, children: [
-              const RepaintBoundary(
-                  child: CustomPaint(painter: CampusAerialPainter(dark: true))),
-              DecoratedBox(
-                  decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                    const Color(0xff670526).withValues(alpha: .55),
-                    const Color(0xff670526).withValues(alpha: .4),
-                    const Color(0xff670526)
-                  ]))),
-              Padding(
-                  padding: const EdgeInsets.all(28),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Batangas State University',
-                            style:
-                                TextStyle(color: Colors.white, fontSize: 16)),
-                        const Spacer(),
-                        Align(alignment: Alignment.centerLeft, child: logo),
-                        const SizedBox(height: 18),
-                        Text('SENTRY',
-                            style: SentryTheme.display(
-                                fontSize: 44,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        height: 468,
+        decoration: BoxDecoration(
+          color: const Color(0xFF14070A),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const Opacity(
+              opacity: 0.24,
+              child: RepaintBoundary(
+                child: CustomPaint(painter: CampusAerialPainter(dark: true)),
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0.85, -0.75),
+                  radius: 1.35,
+                  colors: [
+                    SentryColors.crimson.withValues(alpha: 0.48),
+                    SentryColors.crimsonDeep.withValues(alpha: 0.72),
+                    const Color(0xFF120608).withValues(alpha: 0.96),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'BATANGAS STATE UNIVERSITY',
+                          overflow: TextOverflow.ellipsis,
+                          style: SentryTheme.eyebrow(
+                            color: Colors.white.withValues(alpha: 0.78),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.16),
+                          ),
+                        ),
+                        child: Text(
+                          'ALANGILAN',
+                          style: SentryTheme.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Align(alignment: Alignment.centerLeft, child: logo),
+                  const SizedBox(height: 20),
+                  Text(
+                    'SENTRY',
+                    style: SentryTheme.display(
+                      fontSize: 48,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.6,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Alangilan campus gatehouse & parking desk',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.82),
+                      fontSize: 15,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  Container(
+                    height: 1,
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'ZONES',
+                              style: SentryTheme.eyebrow(
+                                color: Colors.white.withValues(alpha: 0.56),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Lots B1 – B5',
+                              style: SentryTheme.mono(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
                                 color: Colors.white,
-                                fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 4),
-                        const Text('Alangilan campus',
-                            style:
-                                TextStyle(color: Colors.white, fontSize: 16)),
-                      ])),
-            ])));
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'ACCESS',
+                              style: SentryTheme.eyebrow(
+                                color: Colors.white.withValues(alpha: 0.56),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Guard & Admin Desk',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white.withValues(alpha: 0.92),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildFormCard(
@@ -261,41 +396,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       scale: true,
       child: SentryCard(
         padding: const EdgeInsets.all(32),
-        radius: 12,
+        radius: 14,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      'Operator sign-in',
-                      style: SentryTheme.display(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: p.text,
-                      ),
-                    ),
-                  ),
+            Text(
+              'GATEHOUSE WORKSTATION',
+              style: SentryTheme.eyebrow(color: p.crimson),
+            ),
+            const SizedBox(height: 6),
+            Semantics(
+              header: true,
+              child: Text(
+                'Operator sign-in',
+                style: SentryTheme.display(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: p.text,
                 ),
-                const InfoHint(
-                  'Authorized for campus guards and ICT administrators. '
-                  'Student accounts use the SENTRY mobile app. '
-                  'Protected under RA 10173 (Data Privacy Act).',
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 6),
             Text(
               isMock
                   ? 'Choose a demo role or enter your operator credentials.'
                   : 'Use your university ID and password.',
-              style: Theme.of(context).textTheme.bodyMedium,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: p.muted,
+                  ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
             if (authState.infoBanner != null) ...[
               Callout(
                 tone: PillTone.ok,
@@ -315,40 +446,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               const SizedBox(height: 16),
             ],
             if (authState.errorBanner != null) ...[
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: p.errTint,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: p.err.withValues(alpha: 0.35)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline_rounded,
-                        size: 20, color: p.errText),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        authState.errorBanner!,
-                        key: const Key('login_error_banner'),
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: p.errText,
-                        ),
-                      ),
-                    ),
-                  ],
+              Callout(
+                tone: PillTone.err,
+                icon: Icons.error_outline_rounded,
+                title: 'Sign-in error',
+                message: authState.errorBanner!,
+              ),
+              SizedBox(
+                height: 0,
+                child: Opacity(
+                  opacity: 0,
+                  child: Text(
+                    authState.errorBanner!,
+                    key: const Key('login_error_banner'),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
             ],
             if (isMock) ...[
               Container(
-                padding: const EdgeInsets.all(5),
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: p.subtle,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: p.line),
                 ),
                 child: Row(
@@ -362,7 +483,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         onTap: () => _selectPersona(0),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: _PersonaButton(
                         key: const Key('persona_admin_chip'),
@@ -424,49 +545,79 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
             const SizedBox(height: 24),
             SizedBox(
-              height: 50,
+              height: 48,
               child: FilledButton.icon(
                 key: const Key('login_submit_button'),
                 onPressed: authState.isLoading ? null : _submitLogin,
-                icon: const Icon(Icons.arrow_forward_rounded, size: 19),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                 label: Text(
                   authState.isLoading ? 'Signing in…' : 'Sign in',
                 ),
               ),
             ),
-            const SizedBox(height: 14),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              runSpacing: 4,
+            const SizedBox(height: 18),
+            Divider(color: p.line),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
-                  key: const Key('first_login_setup_link'),
-                  onPressed: authState.isLoading
-                      ? null
-                      : () async {
-                          await ref
-                              .read(authControllerProvider.notifier)
-                              .startFirstLogin(
-                                universityId: _usernameCtrl.text,
-                                password: _passwordCtrl.text,
-                              );
-                        },
-                  child: const Text('First-time / Reset login'),
-                ),
-                TextButton(
-                  key: const Key('guard_activation_link'),
-                  onPressed: authState.isLoading
-                      ? null
-                      : () => showGuardActivationDialog(context),
-                  child: const Text('Guard first-time activation'),
-                ),
-                TextButton(
-                  key: const Key('guard_password_reset_link'),
-                  onPressed: authState.isLoading
-                      ? null
-                      : () => showGuardPasswordResetDialog(context),
-                  child: const Text('Forgot password?'),
+                Flexible(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    runSpacing: 2,
+                    children: [
+                      TextButton(
+                        key: const Key('first_login_setup_link'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.slate,
+                          textStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: authState.isLoading
+                            ? null
+                            : () async {
+                                await ref
+                                    .read(authControllerProvider.notifier)
+                                    .startFirstLogin(
+                                      universityId: _usernameCtrl.text,
+                                      password: _passwordCtrl.text,
+                                    );
+                              },
+                        child: const Text('First-time / Reset login'),
+                      ),
+                      TextButton(
+                        key: const Key('guard_activation_link'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.slate,
+                          textStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: authState.isLoading
+                            ? null
+                            : () => showGuardActivationDialog(context),
+                        child: const Text('Guard first-time activation'),
+                      ),
+                      TextButton(
+                        key: const Key('guard_password_reset_link'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.crimsonHover,
+                          textStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: authState.isLoading
+                            ? null
+                            : () => showGuardPasswordResetDialog(context),
+                        child: const Text('Forgot password?'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -477,7 +628,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 }
 
-/// Crimson hero tile with the inverted interactive logo and calm sonar rings.
+/// Crisp segmented selector pill for demo persona presets.
 class _PersonaButton extends StatelessWidget {
   final String label;
   final bool selected;
@@ -495,32 +646,36 @@ class _PersonaButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
-    final fg = selected ? (p.isDark ? p.bg : Colors.white) : p.slate;
+    final fg = selected ? p.text : p.muted;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(7),
         child: AnimatedContainer(
           duration: SentryMotion.of(context, SentryMotion.short),
           curve: SentryMotion.emphasized,
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
           decoration: BoxDecoration(
-            color: selected ? p.text : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            color: selected ? p.card : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: selected ? p.line : Colors.transparent,
+            ),
+            boxShadow: selected ? p.shadowSoft : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 17, color: selected ? p.crimsonHover : fg),
+              Icon(icon, size: 16, color: selected ? p.crimson : p.muted),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     color: fg,
                   ),
                 ),

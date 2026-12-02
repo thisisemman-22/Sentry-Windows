@@ -783,16 +783,21 @@ class _NavItemState extends State<_NavItem> {
                   EdgeInsets.symmetric(horizontal: widget.collapsed ? 0 : 12),
               decoration: BoxDecoration(
                 color: sel
-                    ? const Color(0xff483138)
+                    ? SentryColors.crimson.withValues(alpha: 0.22)
                     : (_hover ? p.subtle : Colors.transparent),
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: sel
+                      ? SentryColors.crimson.withValues(alpha: 0.42)
+                      : Colors.transparent,
+                ),
               ),
               child: widget.collapsed
                   ? Stack(
                       alignment: Alignment.center,
                       children: [
                         Icon(sel ? widget.tab.selectedIcon : widget.tab.icon,
-                            size: 21, color: iconColor),
+                            size: 20, color: iconColor),
                         if (widget.badge > 0)
                           Positioned(
                             top: 7,
@@ -815,9 +820,9 @@ class _NavItemState extends State<_NavItem> {
                           duration: SentryMotion.of(
                               context, const Duration(milliseconds: 180)),
                           width: 3,
-                          height: sel ? 18 : 0,
+                          height: sel ? 20 : 0,
                           decoration: BoxDecoration(
-                            color: const Color(0xffedafb8),
+                            color: SentryColors.crimson,
                             borderRadius: BorderRadius.circular(99),
                           ),
                         ),
@@ -1091,149 +1096,173 @@ class _TopBar extends ConsumerWidget {
         DesktopNavTab.values.where((t) => t.isVisibleFor(role)).toList();
     final rawTab = ref.watch(selectedDesktopTabProvider);
     final activeTab = visibleTabs.contains(rawTab) ? rawTab : visibleTabs.first;
-    final wide = MediaQuery.sizeOf(context).width >= 1180;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final wide = screenW >= 1180;
+    final horizontalPad = isMobile ? 16.0 : (screenW < 1320 ? 24.0 : 32.0);
 
     return Container(
       height: 56,
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24),
+      padding: EdgeInsets.symmetric(horizontal: horizontalPad),
       decoration: BoxDecoration(
         color: p.bg,
         border: Border(bottom: BorderSide(color: p.line)),
       ),
-      child: Row(
-        children: [
-          if (isMobile) ...[
-            Builder(
-              builder: (ctx) => IconButton(
-                tooltip: 'Open navigation menu',
-                onPressed: () => Scaffold.of(ctx).openDrawer(),
-                icon: const Icon(Icons.menu_rounded),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1480),
+          child: Row(
+            children: [
+              if (isMobile) ...[
+                Builder(
+                  builder: (ctx) => IconButton(
+                    tooltip: 'Open navigation menu',
+                    onPressed: () => Scaffold.of(ctx).openDrawer(),
+                    icon: const Icon(Icons.menu_rounded),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ] else ...[
+                Text(
+                  activeTab.title,
+                  style: SentryTheme.display(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: p.text,
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _ConnectionStatus(
+                    wsState: ws,
+                    simulated: config.isMock,
+                    isMobile: isMobile,
+                    onResync: () => ref
+                        .read(sentryScenarioProvider.notifier)
+                        .forceFullSnapshotResync(),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-          ] else ...[
-            Text(
-              activeTab.title,
-              style: SentryTheme.display(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: p.text,
+              Tooltip(
+                message: 'Quick jump (Ctrl+K)',
+                child: isMobile
+                    ? IconButton(
+                        key: const Key('open_command_palette_button'),
+                        onPressed: () => showCommandPalette(context, ref),
+                        icon: const Icon(Icons.search_rounded),
+                      )
+                    : OutlinedButton.icon(
+                        key: const Key('open_command_palette_button'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          backgroundColor: p.card,
+                          side: BorderSide(color: p.line),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: () => showCommandPalette(context, ref),
+                        icon: const Icon(Icons.search_rounded, size: 15.5),
+                        label: Text(
+                          wide ? 'Search  ·  Ctrl+K' : 'Ctrl+K',
+                          style: TextStyle(fontSize: 12.5, color: p.slate),
+                        ),
+                      ),
               ),
-            ),
-            const SizedBox(width: 12),
-          ],
-          Expanded(
-            child: Align(
-                alignment: Alignment.centerLeft,
-                child: _ConnectionStatus(
-                  wsState: ws,
-                  simulated: config.isMock,
-                  isMobile: isMobile,
-                  onResync: () => ref
-                      .read(sentryScenarioProvider.notifier)
-                      .forceFullSnapshotResync(),
-                )),
-          ),
-          Tooltip(
-            message: 'Quick jump (Ctrl+K)',
-            child: isMobile
-                ? IconButton(
-                    key: const Key('open_command_palette_button'),
-                    onPressed: () => showCommandPalette(context, ref),
-                    icon: const Icon(Icons.search_rounded),
-                  )
-                : OutlinedButton.icon(
-                    key: const Key('open_command_palette_button'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      backgroundColor: p.subtle,
-                    ),
-                    onPressed: () => showCommandPalette(context, ref),
-                    icon: const Icon(Icons.search_rounded, size: 16),
-                    label: Text(
-                      wide ? 'Search  ·  Ctrl+K' : 'Ctrl+K',
-                      style: TextStyle(fontSize: 12.5, color: p.slate),
+              const SizedBox(width: 8),
+              // When in Developer Test Mode (isMock), show the Demo pill that opens demo controls.
+              // In production mode (real), show ONLY ONE calm Manila clock with no extra timestamps.
+              if (config.isMock)
+                Tooltip(
+                  message: 'Developer test mode · open simulator tools',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const Key('open_demo_controls_button'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => showDemoControlsSheet(context),
+                      child: Container(
+                        height: 34,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: p.card,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.line),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: p.warn,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Demo',
+                              style: SentryTheme.mono(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-          ),
-          const SizedBox(width: 8),
-          // When in Developer Test Mode (isMock), show the DEV pill that opens demo controls.
-          // In production mode (real), show only the calm Manila clock with no demo triggers.
-          if (config.isMock)
-            Tooltip(
-              message: 'Developer test mode · open simulator tools',
-              child: InkWell(
-                key: const Key('open_demo_controls_button'),
-                borderRadius: BorderRadius.circular(999),
-                onTap: () => showDemoControlsSheet(context),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                )
+              else if (!isMobile)
+                Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: p.subtle,
-                    borderRadius: BorderRadius.circular(999),
+                    color: p.card,
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: p.line),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: p.warn,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Demo',
-                        style: SentryTheme.mono(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: p.text,
-                        ),
-                      ),
+                      Icon(Icons.schedule_rounded, size: 14, color: p.crimson),
+                      const SizedBox(width: 7),
+                      const _ManilaClock(),
                     ],
                   ),
                 ),
-              ),
-            )
-          else if (!isMobile)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: p.subtle,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: p.line),
-              ),
-              child: const _ManilaClock(),
-            ),
-          if (isMobile) ...[
-            const SizedBox(width: 4),
-            IconButton(
-              key: const Key('sidebar_theme_toggle'),
-              tooltip: themeMode == ThemeMode.dark
-                  ? 'Light mode (Ctrl+Shift+L)'
-                  : 'OLED Dark mode (Ctrl+Shift+L)',
-              onPressed: onToggleTheme,
-              icon: AnimatedSwitcher(
-                duration: SentryMotion.of(context, SentryMotion.medium),
-                transitionBuilder: (c, a) => RotationTransition(
-                  turns: Tween(begin: 0.75, end: 1.0).animate(a),
-                  child: FadeTransition(opacity: a, child: c),
+              if (isMobile) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  key: const Key('sidebar_theme_toggle'),
+                  tooltip: themeMode == ThemeMode.dark
+                      ? 'Light mode (Ctrl+Shift+L)'
+                      : 'OLED Dark mode (Ctrl+Shift+L)',
+                  onPressed: onToggleTheme,
+                  icon: AnimatedSwitcher(
+                    duration: SentryMotion.of(context, SentryMotion.medium),
+                    transitionBuilder: (c, a) => RotationTransition(
+                      turns: Tween(begin: 0.75, end: 1.0).animate(a),
+                      child: FadeTransition(opacity: a, child: c),
+                    ),
+                    child: Icon(
+                      themeMode == ThemeMode.dark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      key: ValueKey(themeMode),
+                    ),
+                  ),
                 ),
-                child: Icon(
-                  themeMode == ThemeMode.dark
-                      ? Icons.light_mode_outlined
-                      : Icons.dark_mode_outlined,
-                  key: ValueKey(themeMode),
-                ),
-              ),
-            ),
-          ],
-        ],
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1342,7 +1371,9 @@ class _ManilaClockState extends State<_ManilaClock> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now().toUtc());
+      if (mounted) {
+        setState(() => _now = DateTime.now().toUtc());
+      }
     });
   }
 

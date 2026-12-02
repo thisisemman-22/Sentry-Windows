@@ -44,7 +44,9 @@ class _FirstLoginPasswordScreenState
           newPassword: _newPwdCtrl.text,
           confirmPassword: _confirmPwdCtrl.text,
         );
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     if (!res.ok) {
       setState(() {
         _isSubmitting = false;
@@ -211,36 +213,40 @@ class _FirstLoginPasswordScreenState
                         ),
                       ),
                       const SizedBox(height: 24),
-                      SizedBox(
-                        height: 46,
-                        child: FilledButton(
-                          key: const Key('first_login_submit_button'),
-                          onPressed: _isSubmitting ? null : _submit,
-                          child: Text(
-                            _isSubmitting
-                                ? 'Updating password…'
-                                : 'Save password & continue',
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          TextButton(
+                            key: const Key('first_login_logout_button'),
+                            onPressed: _isSubmitting
+                                ? null
+                                : () {
+                                    final ctrl = ref
+                                        .read(authControllerProvider.notifier);
+                                    if (ref
+                                            .read(authControllerProvider)
+                                            .pendingFirstLoginTicket !=
+                                        null) {
+                                      ctrl.cancelFirstLoginSetup();
+                                    } else {
+                                      ctrl.signOut();
+                                    }
+                                  },
+                            child: const Text('Cancel & sign out'),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextButton(
-                        key: const Key('first_login_logout_button'),
-                        onPressed: _isSubmitting
-                            ? null
-                            : () {
-                                final ctrl =
-                                    ref.read(authControllerProvider.notifier);
-                                if (ref
-                                        .read(authControllerProvider)
-                                        .pendingFirstLoginTicket !=
-                                    null) {
-                                  ctrl.cancelFirstLoginSetup();
-                                } else {
-                                  ctrl.signOut();
-                                }
-                              },
-                        child: const Text('Cancel & sign out'),
+                          FilledButton(
+                            key: const Key('first_login_submit_button'),
+                            onPressed: _isSubmitting ? null : _submit,
+                            child: Text(
+                              _isSubmitting
+                                  ? 'Updating password…'
+                                  : 'Save password & continue',
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

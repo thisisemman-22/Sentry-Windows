@@ -7,63 +7,63 @@ class SentryColors {
 
   // Primary BatStateU Crimson Brand Tokens
   static const Color crimson = Color(0xFFC8102E);
-  static const Color crimsonHover = Color(0xFFB91C1C);
-  static const Color crimsonDeep = Color(0xFF991B1B);
+  static const Color crimsonHover = Color(0xFFA60D26);
+  static const Color crimsonDeep = Color(0xFF7F0A1D);
   static const Color crimsonDarkAccent = Color(0xFFF87171);
-  static const Color crimsonSoftLight = Color(0xFFFEF2F2);
-  static const Color crimsonPinkBadge = Color(0xFFFBE4E6);
-  static const Color crimsonSoftDark = Color(0xFF2A0E14);
+  static const Color crimsonSoftLight = Color(0xFFFDF2F4);
+  static const Color crimsonPinkBadge = Color(0xFFFAE5E8);
+  static const Color crimsonSoftDark = Color(0xFF280D12);
 
-  // Light Mode Surfaces & Ink
-  static const Color lightBg = Color(0xFFF8FAFC);
-  static const Color lightStageBg = Color(0xFFEAE6E7);
+  // Light Mode Architectural Warm Limestone Surfaces & Ink
+  static const Color lightBg = Color(0xFFF6F5F3);
+  static const Color lightStageBg = Color(0xFFECEAE6);
   static const Color lightCard = Color(0xFFFFFFFF);
-  static const Color lightSubtle = Color(0xFFF1F5F9);
-  static const Color lightLotGround = Color(0xFFE3E9F1);
-  static const Color lightLine = Color(0xFFE2E8F0);
-  static const Color lightText = Color(0xFF0F172A);
-  static const Color lightSlate = Color(0xFF475569);
-  static const Color lightMuted = Color(0xFF64748B);
+  static const Color lightSubtle = Color(0xFFF0EEEB);
+  static const Color lightLotGround = Color(0xFFE7E5E0);
+  static const Color lightLine = Color(0xFFE2DFDA);
+  static const Color lightText = Color(0xFF141312);
+  static const Color lightSlate = Color(0xFF44403C);
+  static const Color lightMuted = Color(0xFF6B6560);
 
-  // Dark Mode (OLED Command Center) Surfaces & Ink
-  static const Color darkBg = Color(0xFF000000);
-  static const Color darkCard = Color(0xFF121215);
-  static const Color darkSubtle = Color(0xFF18181C);
-  static const Color darkLotGround = Color(0xFF0A0A0D);
-  static const Color darkLine = Color(0xFF24242A);
-  static const Color darkText = Color(0xFFFFFFFF);
-  static const Color darkSlate = Color(0xFFCBD5E1);
-  static const Color darkMuted = Color(0xFF94A3B8);
+  // Dark Mode (OLED Charcoal Command Center) Surfaces & Ink
+  static const Color darkBg = Color(0xFF0A0A0C);
+  static const Color darkCard = Color(0xFF131316);
+  static const Color darkSubtle = Color(0xFF1A1A1F);
+  static const Color darkLotGround = Color(0xFF0E0E12);
+  static const Color darkLine = Color(0xFF27272E);
+  static const Color darkText = Color(0xFFFAFAFA);
+  static const Color darkSlate = Color(0xFFD4D4D8);
+  static const Color darkMuted = Color(0xFFA1A1AA);
 
-  // Semantic Status: Available / Allowed / Online (OK)
-  static const Color okLight = Color(0xFF059669);
-  static const Color okTextLight = Color(0xFF065F46);
-  static const Color okTintLight = Color(0xFFD1FAE5);
-  static const Color okDark = Color(0xFF10B981);
-  static const Color okTextDark = Color(0xFF34D399);
-  static const Color okTintDark = Color(0x3810B981);
+  // Semantic Status: Available / Allowed / Online (OK — restrained emerald)
+  static const Color okLight = Color(0xFF15803D);
+  static const Color okTextLight = Color(0xFF166534);
+  static const Color okTintLight = Color(0xFFECFDF3);
+  static const Color okDark = Color(0xFF22C55E);
+  static const Color okTextDark = Color(0xFF4ADE80);
+  static const Color okTintDark = Color(0x1F22C55E);
 
   // Semantic Status: Held / Review Required / Degraded (Warning)
-  static const Color warnLight = Color(0xFFD97706);
+  static const Color warnLight = Color(0xFFB45309);
   static const Color warnTextLight = Color(0xFF92400E);
-  static const Color warnTintLight = Color(0xFFFEF3C7);
+  static const Color warnTintLight = Color(0xFFFFFBEB);
   static const Color warnDark = Color(0xFFF59E0B);
-  static const Color warnTextDark = Color(0xFFFCD34D);
-  static const Color warnTintDark = Color(0x38F59E0B);
+  static const Color warnTextDark = Color(0xFFFBBF24);
+  static const Color warnTintDark = Color(0x22F59E0B);
 
-  // Semantic Status: Denied / Conflict / Offline (Error)
+  // Semantic Status: Denied / Conflict / Offline (Error — BatStateU Crimson)
   static const Color errLight = Color(0xFFC8102E);
-  static const Color errTextLight = Color(0xFFB91C1C);
-  static const Color errTintLight = Color(0xFFFEF2F2);
-  static const Color errDark = Color(0xFFEF4444);
-  static const Color errTextDark = Color(0xFFF87171);
-  static const Color errTintDark = Color(0x29EF4444);
+  static const Color errTextLight = Color(0xFF9F1239);
+  static const Color errTintLight = Color(0xFFFDF2F4);
+  static const Color errDark = Color(0xFFFB7185);
+  static const Color errTextDark = Color(0xFFFDA4AF);
+  static const Color errTintDark = Color(0x24F43F5E);
 
   // Semantic Status: Telemetry / Info
-  static const Color infoLight = Color(0xFF0284C7);
-  static const Color infoTintLight = Color(0xFFF0F9FF);
-  static const Color infoDark = Color(0xFF38BDF8);
-  static const Color infoTintDark = Color(0x2438BDF8);
+  static const Color infoLight = Color(0xFF1D4ED8);
+  static const Color infoTintLight = Color(0xFFEFF6FF);
+  static const Color infoDark = Color(0xFF60A5FA);
+  static const Color infoTintDark = Color(0x2060A5FA);
 }
 
 /// Theme-aware palette helper so widgets can resolve Light vs. OLED Dark tokens cleanly.

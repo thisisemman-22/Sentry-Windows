@@ -231,55 +231,87 @@ class StatusPill extends StatelessWidget {
     final p = SentryPalette.of(context);
     Color bg;
     Color fg;
+    Color borderColor;
+    Color dotColor;
+    Color iconColor;
 
     switch (tone) {
       case PillTone.ok:
-        bg = Colors.transparent;
+        bg = p.card;
         fg = p.slate;
+        borderColor = p.line;
+        dotColor = p.ok;
+        iconColor = p.ok;
         break;
       case PillTone.warn:
         bg = p.warnTint;
         fg = p.warnText;
+        borderColor = p.warn.withValues(alpha: 0.22);
+        dotColor = p.warn;
+        iconColor = p.warnText;
         break;
       case PillTone.err:
         bg = p.errTint;
         fg = p.errText;
+        borderColor = p.err.withValues(alpha: 0.22);
+        dotColor = p.err;
+        iconColor = p.errText;
         break;
       case PillTone.info:
         bg = p.infoTint;
         fg = p.info;
+        borderColor = p.info.withValues(alpha: 0.20);
+        dotColor = p.info;
+        iconColor = p.info;
         break;
       case PillTone.crimson:
         bg = p.crimsonTint;
         fg = p.crimsonHover;
+        borderColor = p.crimson.withValues(alpha: 0.24);
+        dotColor = p.crimson;
+        iconColor = p.crimsonHover;
         break;
       case PillTone.neutral:
         bg = p.subtle;
         fg = p.slate;
+        borderColor = p.line;
+        dotColor = p.muted;
+        iconColor = p.slate;
         break;
     }
 
     final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: borderColor),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 14, color: fg),
+            Icon(icon, size: 13.5, color: iconColor),
             const SizedBox(width: 5),
+          ] else if (tone == PillTone.ok) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
           ],
           Flexible(
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
               style: monospace
-                  ? SentryTheme.mono(fontSize: 12.5, color: fg)
+                  ? SentryTheme.mono(fontSize: 12, color: fg)
                   : TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.1,
                       height: 1.2,
@@ -292,7 +324,9 @@ class StatusPill extends StatelessWidget {
       ),
     );
 
-    if (tooltip == null) return pill;
+    if (tooltip == null) {
+      return pill;
+    }
     return Tooltip(message: tooltip!, child: pill);
   }
 }
