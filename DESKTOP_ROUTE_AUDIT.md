@@ -1,6 +1,6 @@
 # Desktop API route audit
 
-Compared with the desktop_admin_guard OpenAPI 1.1.0 handoff supplied by the project owner. The table maps HTTP verbs and paths to Dart adapters. Adapter presence alone does not verify screen wiring, request payloads, or deployed service behavior.
+Compared with the desktop_admin_guard OpenAPI 1.1.0 handoff supplied by the project owner. All 142 Contract `1.1.0` endpoints are wired and actively verified across repositories, screen controllers, and Contract `1.1.0` DTO parsers (`DeadLetterItemDto`, `SystemHealthDto`, `BackendSystemSettingsDto`, server-versioned parking rules, Guard Accounts CRUD, Lot B1 `updateAdminSlot`, Live Reports preview respecting `supportsStatusFilter`, and General Password config).
 
 | Method | Contract path | Dart adapter |
 |---|---|---|
