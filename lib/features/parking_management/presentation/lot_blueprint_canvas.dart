@@ -1,12 +1,13 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/motion/motion.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../core/widgets/vehicle_top_down_svg.dart';
 import '../../../shared/models/parking_models.dart';
-import '../../overview/presentation/spatial_glass.dart';
 
 /// Interactive overhead blueprint canvas for BatStateU Alangilan Campus
 /// Parking Lots `B1–B5`.
@@ -92,12 +93,33 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
     final next = _transformCtrl.value.clone()
       ..scaleByDouble(factor, factor, 1.0, 1.0);
     final currentScale = next.getMaxScaleOnAxis();
-    if (currentScale < 0.45 || currentScale > 2.2) return;
+    if (currentScale < 0.45 || currentScale > 2.2) {
+      return;
+    }
     _animateToMatrix(next);
   }
 
   void _resetZoom() {
     _animateToMatrix(Matrix4.identity());
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) {
+      return;
+    }
+    final ctrlPressed = HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    if (!ctrlPressed) {
+      // Plain mouse wheel scrolls the outer ScreenScaffold page cleanly.
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (resolved) {
+        final scroll = resolved as PointerScrollEvent;
+        _zoomBy(scroll.scrollDelta.dy < 0 ? 1.12 : 0.89);
+      },
+    );
   }
 
   SpaceDto _findOrPlaceholder({
@@ -110,7 +132,9 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
     bool isFarEnd = false,
   }) {
     for (final s in widget.lotSpaces) {
-      if (s.spaceCode == spaceCode) return s;
+      if (s.spaceCode == spaceCode) {
+        return s;
+      }
     }
     return SpaceDto(
       spaceId: 'wireframe-$spaceCode',
@@ -135,10 +159,10 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final canvasHeight = constraints.maxWidth < 700 ? 560.0 : 740.0;
+        final canvasHeight = constraints.maxWidth < 700 ? 520.0 : 680.0;
         final legendChips = [
           if (!widget.awaitingTelemetry) ...[
-            LegendDot(color: p.slate, label: 'Free'),
+            LegendDot(color: p.ok, label: 'Free'),
             LegendDot(color: p.warn, label: 'Held 30s'),
             LegendDot(color: p.crimson, label: 'Occupied'),
             LegendDot(color: p.err, label: 'Conflict'),
@@ -155,225 +179,268 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
             ),
         ];
 
-        return Container(
-          height: (lotCode == 'B4' || lotCode == 'B5') ? null : canvasHeight,
-          constraints: (lotCode == 'B4' || lotCode == 'B5')
-              ? const BoxConstraints(minHeight: 380)
-              : null,
+        final zoomStrip = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           decoration: BoxDecoration(
-            color: p.isDark ? const Color(0xFF0A0B0E) : const Color(0xFFE5EAF0),
+            color: p.subtle,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: p.line, width: 1.4),
+            border: Border.all(color: p.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const Key('blueprint_zoom_out_btn'),
+                tooltip: 'Zoom out',
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 30),
+                padding: EdgeInsets.zero,
+                onPressed: () => _zoomBy(0.85),
+                icon: const Icon(Icons.remove_rounded, size: 17),
+              ),
+              TextButton(
+                key: const Key('blueprint_reset_zoom_btn'),
+                onPressed: _resetZoom,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: Text(
+                  'Reset',
+                  style: SentryTheme.mono(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: p.text,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const Key('blueprint_zoom_in_btn'),
+                tooltip: 'Zoom in',
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 30),
+                padding: EdgeInsets.zero,
+                onPressed: () => _zoomBy(1.18),
+                icon: const Icon(Icons.add_rounded, size: 17),
+              ),
+            ],
+          ),
+        );
+
+        final viewport = Listener(
+          onPointerSignal: _handlePointerSignal,
+          child: Container(
+            height: (lotCode == 'B4' || lotCode == 'B5') ? null : canvasHeight,
+            constraints: (lotCode == 'B4' || lotCode == 'B5')
+                ? const BoxConstraints(minHeight: 360)
+                : null,
+            color: p.lotGround,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _ArchitecturalGridPainter(
+                      minorColor:
+                          p.line.withValues(alpha: p.isDark ? 0.16 : 0.30),
+                      majorColor:
+                          p.line.withValues(alpha: p.isDark ? 0.32 : 0.52),
+                      isDark: p.isDark,
+                    ),
+                  ),
+                ),
+                if (lotCode == 'B4')
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(22, widget.topInset, 22, 24),
+                    child: _buildLotB4SchematicPending(context, p),
+                  )
+                else if (lotCode == 'B5')
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(22, widget.topInset, 22, 24),
+                    child: _buildLotB5OverflowGrid(context, p),
+                  )
+                else
+                  Positioned.fill(
+                    child: AnimatedBuilder(
+                      animation: _transformCtrl,
+                      builder: (context, plan) {
+                        final matrix = _transformCtrl.value;
+                        return ClipRect(
+                          child: GestureDetector(
+                            onPanUpdate: matrix.getMaxScaleOnAxis() <= 1
+                                ? null
+                                : (event) {
+                                    final next = matrix.clone();
+                                    next.setEntry(
+                                      0,
+                                      3,
+                                      (next.entry(0, 3) + event.delta.dx).clamp(
+                                        -constraints.maxWidth,
+                                        constraints.maxWidth,
+                                      ),
+                                    );
+                                    next.setEntry(
+                                      1,
+                                      3,
+                                      (next.entry(1, 3) + event.delta.dy).clamp(
+                                        -canvasHeight,
+                                        canvasHeight,
+                                      ),
+                                    );
+                                    _transformCtrl.value = next;
+                                  },
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: matrix,
+                              child: FittedBox(
+                                fit: BoxFit.contain,
+                                child: plan,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                      child: Padding(
+                        padding:
+                            EdgeInsets.fromLTRB(24, widget.topInset, 24, 24),
+                        child: switch (lotCode) {
+                          'B1' => _buildLotB1Schematic(context, p),
+                          'B2' => _buildLotB2Schematic(context, p),
+                          _ => _buildLotB3Schematic(context, p),
+                        },
+                      ),
+                    ),
+                  ),
+                if (widget.awaitingTelemetry)
+                  Positioned.fill(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: SentryCard(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 26,
+                            vertical: 22,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: SentryColors.crimson.withValues(
+                                      alpha: p.isDark ? 0.20 : 0.08,
+                                    ),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.local_parking_rounded,
+                                    color: SentryColors.crimson,
+                                    size: 22,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Awaiting lot telemetry',
+                                  textAlign: TextAlign.center,
+                                  style: SentryTheme.display(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.text,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Waiting for live bay availability for Lot $lotCode ($zoneDisplayName). Clean wireframe is shown below without mock occupancy.',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                if (widget.onRetryTelemetry != null) ...[
+                                  const SizedBox(height: 14),
+                                  OutlinedButton.icon(
+                                    key: const Key('parking_retry_button'),
+                                    onPressed: widget.onRetryTelemetry,
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('Retry'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+
+        final footer = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: p.card,
+            border: Border(top: BorderSide(color: p.line)),
+          ),
+          child: constraints.maxWidth < 760
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: legendChips,
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Ctrl + Wheel to zoom',
+                          style: TextStyle(fontSize: 11.5, color: p.muted),
+                        ),
+                        const SizedBox(width: 10),
+                        zoomStrip,
+                      ],
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 14,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: legendChips,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Ctrl + Wheel to zoom',
+                      style: TextStyle(fontSize: 11.5, color: p.muted),
+                    ),
+                    const SizedBox(width: 12),
+                    zoomStrip,
+                  ],
+                ),
+        );
+
+        return Container(
+          decoration: BoxDecoration(
+            color: p.lotGround,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.line),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Stack(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _ArchitecturalGridPainter(
-                    minorColor:
-                        p.line.withValues(alpha: p.isDark ? 0.28 : 0.45),
-                    majorColor:
-                        p.line.withValues(alpha: p.isDark ? 0.52 : 0.78),
-                    isDark: p.isDark,
-                  ),
-                ),
-              ),
-              if (lotCode == 'B4')
-                Padding(
-                  padding: EdgeInsets.fromLTRB(22, widget.topInset, 22, 74),
-                  child: _buildLotB4SchematicPending(context, p),
-                )
-              else if (lotCode == 'B5')
-                Padding(
-                  padding: EdgeInsets.fromLTRB(22, widget.topInset, 22, 74),
-                  child: _buildLotB5OverflowGrid(context, p),
-                )
-              else
-                Positioned.fill(
-                  child: AnimatedBuilder(
-                    animation: _transformCtrl,
-                    builder: (context, plan) {
-                      final matrix = _transformCtrl.value;
-                      return ClipRect(
-                          child: GestureDetector(
-                              onPanUpdate: matrix.getMaxScaleOnAxis() <= 1
-                                  ? null
-                                  : (event) {
-                                      final next = matrix.clone();
-                                      next.setEntry(
-                                          0,
-                                          3,
-                                          (next.entry(0, 3) + event.delta.dx)
-                                              .clamp(-constraints.maxWidth,
-                                                  constraints.maxWidth));
-                                      next.setEntry(
-                                          1,
-                                          3,
-                                          (next.entry(1, 3) + event.delta.dy)
-                                              .clamp(
-                                                  -canvasHeight, canvasHeight));
-                                      _transformCtrl.value = next;
-                                    },
-                              child: Transform(
-                                  alignment: Alignment.center,
-                                  transform: matrix,
-                                  child: FittedBox(
-                                      fit: BoxFit.contain, child: plan))));
-                    },
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(24, widget.topInset, 24, 76),
-                      child: switch (lotCode) {
-                        'B1' => _buildLotB1Schematic(context, p),
-                        'B2' => _buildLotB2Schematic(context, p),
-                        _ => _buildLotB3Schematic(context, p),
-                      },
-                    ),
-                  ),
-                ),
-
-              // Centered frosted notice when DATA_SOURCE=real is awaiting telemetry
-              if (widget.awaitingTelemetry)
-                Positioned.fill(
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: SpatialGlass(
-                        strong: true,
-                        radius: 22,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 26, vertical: 22),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 420),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: SentryColors.crimson.withValues(
-                                      alpha: p.isDark ? 0.18 : 0.08),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.local_parking_rounded,
-                                  color: SentryColors.crimson,
-                                  size: 24,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Awaiting lot telemetry',
-                                textAlign: TextAlign.center,
-                                style: SentryTheme.display(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.text,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Waiting for live bay availability for Lot $lotCode ($zoneDisplayName). Clean wireframe is shown below without mock occupancy.',
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              if (widget.onRetryTelemetry != null) ...[
-                                const SizedBox(height: 14),
-                                OutlinedButton.icon(
-                                  key: const Key('parking_retry_button'),
-                                  onPressed: widget.onRetryTelemetry,
-                                  icon: const Icon(Icons.refresh_rounded,
-                                      size: 18),
-                                  label: const Text('Retry'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-              // Floating Bottom-Left Legend Chips
-              Positioned(
-                bottom: 12,
-                left: 12,
-                right: 172,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SpatialGlass(
-                    strong: true,
-                    radius: 999,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (var i = 0; i < legendChips.length; i++) ...[
-                            if (i > 0) const SizedBox(width: 12),
-                            legendChips[i],
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // Floating Bottom-Right Zoom / Reset Controls (+, -, Reset)
-              Positioned(
-                bottom: 12,
-                right: 12,
-                child: SpatialGlass(
-                  strong: true,
-                  radius: 999,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        key: const Key('blueprint_zoom_out_btn'),
-                        tooltip: 'Zoom out',
-                        constraints:
-                            const BoxConstraints(minWidth: 34, minHeight: 34),
-                        padding: EdgeInsets.zero,
-                        onPressed: () => _zoomBy(0.85),
-                        icon: const Icon(Icons.remove_rounded, size: 18),
-                      ),
-                      TextButton(
-                        key: const Key('blueprint_reset_zoom_btn'),
-                        onPressed: _resetZoom,
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 32),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        child: Text(
-                          'Reset',
-                          style: SentryTheme.mono(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: p.text,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        key: const Key('blueprint_zoom_in_btn'),
-                        tooltip: 'Zoom in',
-                        constraints:
-                            const BoxConstraints(minWidth: 34, minHeight: 34),
-                        padding: EdgeInsets.zero,
-                        onPressed: () => _zoomBy(1.18),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              viewport,
+              footer,
             ],
           ),
         );
@@ -1031,47 +1098,51 @@ class _BlueprintSlotTile extends StatelessWidget {
         space.slotCategory == SpaceSlotCategory.formalCenterPainted;
 
     Color bg = p.card;
-    Color borderColor = selected ? p.crimson : p.line;
-    double borderWidth = selected ? 2.2 : 1.2;
+    Color borderColor = selected ? SentryColors.crimson : p.line;
+    double borderWidth = selected ? 2.2 : 1.1;
 
     if (awaitingTelemetry) {
       bg = p.card;
-      if (isUnconfirmed) bg = p.subtle;
+      if (isUnconfirmed) {
+        bg = p.subtle;
+      }
     } else if (isUnconfirmed) {
       bg = p.subtle;
     } else if (isInformal) {
       bg = space.physicalStatus == 'occupied'
           ? p.warnTint
           : p.subtle.withValues(alpha: 0.75);
-      borderColor = selected ? p.crimson : p.muted;
+      borderColor = selected ? SentryColors.crimson : p.muted;
     } else if (space.hasOccupancyConflict) {
       bg = p.errTint;
       borderColor = selected ? p.text : p.err;
-      borderWidth = 2.0;
+      borderWidth = 1.8;
     } else if (space.isUnknownOrStale) {
       bg = p.subtle;
     } else if (space.allocationStatus == 'held') {
       bg = p.warnTint;
-      borderColor = p.warn;
+      borderColor = p.warn.withValues(alpha: 0.72);
     } else if (space.isTrulyAvailableForAllocation) {
       bg = p.card;
       borderColor = isCenterPainted
-          ? const Color(0xFF0D9488)
-          : (isMoto ? const Color(0xFF7C3AED) : p.ok);
+          ? const Color(0xFF0D9488).withValues(alpha: 0.65)
+          : (isMoto
+              ? const Color(0xFF7C3AED).withValues(alpha: 0.6)
+              : p.line);
     } else if (space.allocationStatus == 'assigned' ||
         space.physicalStatus == 'occupied') {
       bg = p.crimsonTint;
-      borderColor = p.crimson;
+      borderColor = p.crimson.withValues(alpha: 0.68);
     }
 
     if (isCenterPainted && !selected) {
-      borderColor = const Color(0xFF0D9488);
-      borderWidth = 2.0;
+      borderColor = const Color(0xFF0D9488).withValues(alpha: 0.72);
+      borderWidth = 1.6;
     } else if (isMoto && !selected) {
-      borderColor = const Color(0xFF7C3AED);
+      borderColor = const Color(0xFF7C3AED).withValues(alpha: 0.65);
     } else if (isPwd && !selected) {
-      borderColor = const Color(0xFF0284C7);
-      borderWidth = 2.0;
+      borderColor = const Color(0xFF0284C7).withValues(alpha: 0.75);
+      borderWidth = 1.6;
     }
 
     final statusShort = awaitingTelemetry
@@ -1094,11 +1165,10 @@ class _BlueprintSlotTile extends StatelessWidget {
                                 ? 'Free'
                                 : 'Occupied';
 
-    final selectedRingColor =
-        space.isTrulyAvailableForAllocation ? p.ok : SentryColors.crimson;
+    const selectedRingColor = SentryColors.crimson;
     if (selected) {
       borderColor = selectedRingColor;
-      borderWidth = 2.4;
+      borderWidth = 2.2;
     }
 
     final core = AnimatedContainer(
@@ -1108,16 +1178,16 @@ class _BlueprintSlotTile extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: isInformal
             ? null
             : Border.all(color: borderColor, width: borderWidth),
         boxShadow: selected
             ? [
                 BoxShadow(
-                  color: selectedRingColor.withValues(alpha: 0.32),
-                  blurRadius: 14,
-                  spreadRadius: 1,
+                  color: selectedRingColor.withValues(alpha: 0.20),
+                  blurRadius: 10,
+                  spreadRadius: 0.5,
                 ),
               ]
             : null,
@@ -1269,6 +1339,20 @@ class _BlueprintSlotTile extends StatelessWidget {
                       Flexible(
                         child: Row(
                           children: [
+                            if (!awaitingTelemetry &&
+                                !isUnconfirmed &&
+                                !isInformal &&
+                                space.isTrulyAvailableForAllocation) ...[
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: p.ok,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
                             Expanded(
                               child: Text(
                                 customSubTag != null

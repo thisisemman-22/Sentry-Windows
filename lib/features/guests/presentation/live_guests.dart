@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
+import '../../../core/theme/sentry_colors.dart';
+import '../../../core/theme/sentry_theme.dart';
+import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../users/presentation/live_account.dart';
@@ -23,8 +26,9 @@ final _pages = FutureProvider.autoDispose.family<_Page, _Query>((ref, q) async {
   if (q.tab == 1) {
     final result =
         await repo.listGuests(q: q.search, offset: q.page * 25, limit: 25);
-    if (!result.ok || result.data == null)
+    if (!result.ok || result.data == null) {
       throw StateError('Guest directory unavailable');
+    }
     return (
       total: result.data!.total,
       users: result.data!.users,
@@ -37,8 +41,9 @@ final _pages = FutureProvider.autoDispose.family<_Page, _Query>((ref, q) async {
       limit: 25,
       status: filter,
       overdue: q.overdue ? true : null);
-  if (!result.ok || result.data == null)
+  if (!result.ok || result.data == null) {
     throw StateError('Visit records unavailable');
+  }
   return (
     total: result.data!.total,
     users: <AdminUserDto>[],
@@ -57,10 +62,13 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
   String search = '', status = 'All';
   int page = 0;
   bool overdue = true;
+
   Future<void> visit(AdminGuestVisitDto v) async {
     final repo = ref.read(adminGuestsRepositoryProvider);
     final response = await repo.getGuestVisit(v.visitId);
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     final record = response.data;
     if (!response.ok || record == null) {
       showSentryToast(context, 'Visit details unavailable', tone: PillTone.err);
@@ -73,13 +81,17 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
         context: context,
         builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
               Future<void> review(bool approve) async {
-                if (busy) return;
+                if (busy) {
+                  return;
+                }
                 update(() => busy = true);
                 final result = approve
                     ? await repo.approveGuestVisit(v.visitId)
                     : await repo.rejectGuestVisit(
                         visitId: v.visitId, reason: reason.trim());
-                if (!ctx.mounted) return;
+                if (!ctx.mounted) {
+                  return;
+                }
                 if (result.ok) {
                   ref.invalidate(_pages);
                   Navigator.pop(ctx);
@@ -111,12 +123,18 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
                                 record.vehicleType ??
                                 'Unknown'),
                         KeyValueRow(label: 'Status', value: record.status),
-                        if (record.status == 'pending')
+                        if (record.status == 'pending') ...[
+                          const SizedBox(height: 12),
                           TextField(
                               decoration: const InputDecoration(
                                   labelText: 'Reason for rejection'),
                               onChanged: (v) => update(() => reason = v)),
-                        if (error != null) Text(error!)
+                        ],
+                        if (error != null) ...[
+                          const SizedBox(height: 10),
+                          Text(error!,
+                              style: const TextStyle(color: SentryColors.crimson)),
+                        ],
                       ])),
                   actions: [
                     TextButton(
@@ -138,6 +156,7 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
 
   @override
   Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
     final q = (
       tab: widget.tab,
       page: page,
@@ -145,90 +164,190 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
       status: status,
       overdue: widget.tab == 2 && overdue
     );
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SectionHeader(
-          title: [
-            'Visit requests',
-            'Guest directory',
-            'Visit history'
-          ][widget.tab],
-          trailing: widget.tab == 0
-              ? DropdownButton<String>(
-                  value: status,
-                  items: [
-                    for (final s in [
-                      'All',
-                      'pending',
-                      'approved',
-                      'rejected',
-                      'cancelled',
-                      'expired'
-                    ])
-                      DropdownMenuItem(value: s, child: Text(s))
-                  ],
-                  onChanged: (v) => setState(() {
-                        status = v!;
-                        page = 0;
-                      }))
-              : widget.tab == 2
-                  ? FilterChip(
-                      label: const Text('Overdue only'),
-                      selected: overdue,
-                      onSelected: (v) => setState(() {
-                            overdue = v;
+
+    return SentryCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: [
+              'Visit requests',
+              'Guest directory',
+              'Visit history',
+            ][widget.tab],
+            subtitle: [
+              'Approve or reject incoming campus guest passes.',
+              'Manage guest portal access and password resets.',
+              'Inspect overdue campus guest vehicles and completed stays.',
+            ][widget.tab],
+            trailing: widget.tab == 0
+                ? SizedBox(
+                    width: 170,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: status,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Status',
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final s in [
+                          'All',
+                          'pending',
+                          'approved',
+                          'rejected',
+                          'cancelled',
+                          'expired'
+                        ])
+                          DropdownMenuItem(value: s, child: Text(s))
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            status = v;
                             page = 0;
-                          }))
-                  : null),
-      TextField(
-          decoration: const InputDecoration(
-              labelText: 'Search guests', prefixIcon: Icon(Icons.search)),
-          onChanged: (v) => setState(() {
-                page = 0;
-                search = v.trim();
-              })),
-      ref.watch(_pages(q)).when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, __) => TextButton(
-              onPressed: () => ref.invalidate(_pages(q)),
-              child: const Text('Guest records unavailable · Retry')),
-          data: (d) => Column(children: [
-                for (final u in d.users)
-                  SentryRowTile(
-                      title: u.fullName,
-                      subtitle: u.email,
-                      badges: [Text(u.status ?? 'Unknown')],
-                      onTap: () => showDetailsSheet<void>(context,
-                          title: u.fullName,
-                          builder: (_) => LiveAccount(
-                              id: u.userId,
+                          });
+                        }
+                      },
+                    ),
+                  )
+                : widget.tab == 2
+                    ? FilterChip(
+                        label: const Text('Overdue only'),
+                        selected: overdue,
+                        onSelected: (v) => setState(() {
+                          overdue = v;
+                          page = 0;
+                        }),
+                      )
+                    : null,
+          ),
+          const SizedBox(height: 16),
+          Divider(color: p.line, height: 1),
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Search guests',
+                  prefixIcon: Icon(Icons.search_rounded, size: 19),
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() {
+                  page = 0;
+                  search = v.trim();
+                }),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          ref.watch(_pages(q)).when(
+                loading: () => const LinearProgressIndicator(),
+                error: (_, __) => Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => ref.invalidate(_pages(q)),
+                    child: const Text('Guest records unavailable · Retry'),
+                  ),
+                ),
+                data: (d) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (d.total == 0)
+                      const EmptyState(
+                        icon: Icons.badge_outlined,
+                        title: 'No matching records',
+                        message:
+                            'Matching guest accounts or visit passes appear here once synced.',
+                      )
+                    else ...[
+                      for (var i = 0; i < d.users.length; i++) ...[
+                        if (i > 0) Divider(color: p.line, height: 1),
+                        SentryRowTile(
+                          leading: MonogramAvatar(name: d.users[i].fullName),
+                          title: d.users[i].fullName,
+                          subtitle: d.users[i].email,
+                          badges: [
+                            StatusPill(
+                              label: d.users[i].status ?? 'Unknown',
+                              tone: d.users[i].status == 'active'
+                                  ? PillTone.ok
+                                  : d.users[i].status == 'suspended'
+                                      ? PillTone.err
+                                      : PillTone.warn,
+                            ),
+                          ],
+                          onTap: () => showDetailsSheet<void>(
+                            context,
+                            title: d.users[i].fullName,
+                            builder: (_) => LiveAccount(
+                              id: d.users[i].userId,
                               guest: true,
-                              changed: () => ref.invalidate(_pages)))),
-                for (final v in d.visits)
-                  SentryRowTile(
-                      title: v.guestName,
-                      subtitle: [
-                        if (v.visitDate != null) v.visitDate!,
-                        if (v.plate != null) v.plate!
-                      ].join(' · '),
-                      badges: [Text(v.status)],
-                      onTap: () => visit(v)),
-                if (d.total == 0)
-                  const ListTile(title: Text('No matching records')),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  Text('${d.total} records'),
-                  IconButton(
-                      tooltip: 'Previous page',
-                      onPressed:
-                          page == 0 ? null : () => setState(() => page--),
-                      icon: const Icon(Icons.chevron_left)),
-                  IconButton(
-                      tooltip: 'Next page',
-                      onPressed: (page + 1) * 25 >= d.total
-                          ? null
-                          : () => setState(() => page++),
-                      icon: const Icon(Icons.chevron_right))
-                ])
-              ]))
-    ]);
+                              changed: () => ref.invalidate(_pages),
+                            ),
+                          ),
+                        ),
+                      ],
+                      for (var i = 0; i < d.visits.length; i++) ...[
+                        if (i > 0) Divider(color: p.line, height: 1),
+                        SentryRowTile(
+                          leading: PlateBadge(
+                            plateText: d.visits[i].plate,
+                            isCompact: true,
+                          ),
+                          title: d.visits[i].guestName,
+                          subtitle: [
+                            if (d.visits[i].visitDate != null)
+                              d.visits[i].visitDate!,
+                            if (d.visits[i].plate != null) d.visits[i].plate!,
+                          ].join(' · '),
+                          badges: [
+                            StatusPill(
+                              label: d.visits[i].status,
+                              tone: d.visits[i].status == 'approved'
+                                  ? PillTone.ok
+                                  : d.visits[i].status == 'rejected'
+                                      ? PillTone.err
+                                      : PillTone.warn,
+                            ),
+                          ],
+                          onTap: () => visit(d.visits[i]),
+                        ),
+                      ],
+                    ],
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          '${d.total} records',
+                          style:
+                              SentryTheme.mono(fontSize: 12.5, color: p.muted),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Previous page',
+                          onPressed:
+                              page == 0 ? null : () => setState(() => page--),
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        IconButton(
+                          tooltip: 'Next page',
+                          onPressed: (page + 1) * 25 >= d.total
+                              ? null
+                              : () => setState(() => page++),
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
   }
 }

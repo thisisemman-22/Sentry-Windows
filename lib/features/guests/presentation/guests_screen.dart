@@ -57,9 +57,6 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
           title: 'Guests',
           subtitle: 'Visit approvals and guest accounts.',
           actions: [
-            const InfoHint(
-              'Approved guests generate their 4-digit BSUAL- pass code inside their mobile app. Administrators never view pass codes; Security Guards verify the 4 digits at the gate.',
-            ),
             SegmentTabs(
               keyPrefix: 'guests_subtab',
               labels: const [
@@ -117,8 +114,12 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
     final p = SentryPalette.of(context);
     final q = _searchQuery.trim().toLowerCase();
     final filtered = requests.where((r) {
-      if (_statusFilter != 'all' && r.status != _statusFilter) return false;
-      if (q.isEmpty) return true;
+      if (_statusFilter != 'all' && r.status != _statusFilter) {
+        return false;
+      }
+      if (q.isEmpty) {
+        return true;
+      }
       return r.guestFullName.toLowerCase().contains(q) ||
           r.guestEmail.toLowerCase().contains(q) ||
           r.hostName.toLowerCase().contains(q) ||
@@ -127,41 +128,70 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
     }).toList();
 
     return SentryCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 300,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 780;
+              final searchField = SizedBox(
+                width: wide ? 300 : double.infinity,
                 child: TextField(
                   key: const Key('guest_requests_search_field'),
                   decoration: const InputDecoration(
                     labelText: 'Search guest, host, or plate',
                     prefixIcon: Icon(Icons.search_rounded),
+                    isDense: true,
                   ),
                   onChanged: (v) => setState(() => _searchQuery = v),
                 ),
-              ),
-              for (final status in const [
-                'all',
-                'pending',
-                'approved',
-                'rejected',
-                'cancelled',
-                'expired',
-              ])
-                FilterChip(
-                  key: Key('guest_filter_$status'),
-                  label: Text(status == 'all' ? 'All' : status),
-                  selected: _statusFilter == status,
-                  onSelected: (_) => setState(() => _statusFilter = status),
-                ),
-            ],
+              );
+              final chips = Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final status in const [
+                    'all',
+                    'pending',
+                    'approved',
+                    'rejected',
+                    'cancelled',
+                    'expired',
+                  ])
+                    FilterChip(
+                      key: Key('guest_filter_$status'),
+                      label: Text(status == 'all' ? 'All' : status),
+                      selected: _statusFilter == status,
+                      onSelected: (_) => setState(() => _statusFilter = status),
+                    ),
+                ],
+              );
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    const SizedBox(height: 12),
+                    Align(alignment: Alignment.centerRight, child: chips),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  searchField,
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: chips,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           if (filtered.isEmpty)
@@ -224,7 +254,9 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
                     approve: true,
                     actor: actor,
                   );
-              if (!mounted) return;
+              if (!mounted) {
+                return;
+              }
               setState(() {
                 _feedbackIsError = !res.ok;
                 _feedback = res.ok
@@ -336,7 +368,9 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
         },
       ),
     );
-    if (confirmedReason == null || confirmedReason.isEmpty || !mounted) return;
+    if (confirmedReason == null || confirmedReason.isEmpty || !mounted) {
+      return;
+    }
     final res = await ref
         .read(desktopOpsControllerProvider.notifier)
         .reviewGuestVisitRequest(
@@ -345,7 +379,9 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
           rejectionReason: confirmedReason,
           actor: actor,
         );
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       _feedbackIsError = !res.ok;
       _feedback = res.ok

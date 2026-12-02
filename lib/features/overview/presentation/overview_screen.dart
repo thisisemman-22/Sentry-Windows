@@ -46,129 +46,187 @@ class OverviewScreen extends ConsumerWidget {
           title: title, builder: (_) => _Inspector(lens: lens, lot: lot));
     }
 
-    final header =
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-      Expanded(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Campus overview',
-            style: SentryTheme.display(
-                fontSize: 32,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -1.1,
-                color: p.text)),
-        Text(
-            degraded
-                ? 'Some campus feeds are unavailable'
-                : DateFormat('EEEE, d MMMM yyyy')
-                    .format(ManilaTime.toManila(DateTime.now())),
-            style: TextStyle(
-                color: degraded ? p.warnText : p.slate, fontSize: 14)),
-      ])),
-      if (!mock)
-        IconButton(
+    final role = ref.watch(authControllerProvider).role;
+    final header = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Campus overview',
+                style: SentryTheme.display(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.6,
+                  color: p.text,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                degraded
+                    ? 'Some campus feeds are unavailable'
+                    : DateFormat('EEEE, d MMMM yyyy')
+                        .format(ManilaTime.toManila(DateTime.now())),
+                style: TextStyle(
+                  color: degraded ? p.warnText : p.muted,
+                  fontSize: 13.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!mock)
+          OutlinedButton.icon(
             key: const Key('overview_retry_button'),
-            tooltip: 'Refresh campus data',
             onPressed: () {
               ref.read(campusOverviewRevisionProvider.notifier).state++;
               ref
                   .read(desktopOpsControllerProvider.notifier)
                   .refreshRealOpsSnapshot();
             },
-            icon: const Icon(Icons.refresh_rounded)),
-    ]);
+            icon: const Icon(Icons.refresh_rounded, size: 17),
+            label: const Text('Refresh'),
+          ),
+      ],
+    );
     final map = CampusTacticalMap(
-        onInspect: (code) => inspect(_Lens.parking, lot: code));
+      onInspect: (code) => inspect(_Lens.parking, lot: code),
+      onOpenParkingMap: DesktopNavTab.parking.isVisibleFor(role)
+          ? () => ref.read(selectedDesktopTabProvider.notifier).state =
+              DesktopNavTab.parking
+          : null,
+    );
     final directory = _LotDirectory(
-        lots: lots,
-        ready: parkingReady,
-        onInspect: (code) => inspect(_Lens.parking, lot: code),
-        onSummary: () => inspect(_Lens.parking));
+      lots: lots,
+      ready: parkingReady,
+      onInspect: (code) => inspect(_Lens.parking, lot: code),
+      onSummary: () => inspect(_Lens.parking),
+    );
     final signals = [
       _Signal(
-          icon: Icons.swap_vert_rounded,
-          title: 'Gate activity',
-          value: latest != null
-              ? (latest.time == null
-                  ? 'Latest event received'
-                  : 'Latest at ${ManilaTime.formatTimeOnly(latest.time)}')
-              : gates.valueOrNull != null
-                  ? 'No recent activity'
-                  : 'Awaiting gate data',
-          onTap: () => inspect(_Lens.activity)),
+        icon: Icons.swap_vert_rounded,
+        title: 'Gate activity',
+        value: latest != null
+            ? (latest.label.isNotEmpty
+                ? latest.label
+                : 'Latest event received')
+            : (gates.valueOrNull != null
+                ? 'No recent activity'
+                : 'Awaiting gate data'),
+        onTap: () => inspect(_Lens.activity),
+      ),
       _Signal(
-          icon: Icons.fact_check_outlined,
-          title: 'Review queue',
-          value: reviews != null
-              ? (reviews == 0 ? 'Queue clear' : '$reviews pending')
-              : 'Awaiting review data',
-          onTap: () => inspect(_Lens.reviews)),
+        icon: Icons.fact_check_outlined,
+        title: 'Review queue',
+        value: reviews != null
+            ? (reviews == 0 ? 'Queue clear' : '$reviews pending')
+            : 'Awaiting review data',
+        onTap: () => inspect(_Lens.reviews),
+      ),
       _Signal(
-          key: const Key('dashboard_system_health_card'),
-          icon: Icons.sensors_rounded,
-          title: 'System health',
-          value: failures > 0
-              ? '$failures failed deliveries'
-              : switch (health.overallStatus) {
-                  'healthy' => 'Healthy',
-                  'degraded' => 'Degraded',
-                  _ => 'Awaiting telemetry'
-                },
-          onTap: () => inspect(_Lens.health)),
+        key: const Key('dashboard_system_health_card'),
+        icon: Icons.sensors_rounded,
+        title: 'System health',
+        value: failures > 0
+            ? '$failures failed deliveries'
+            : switch (health.overallStatus) {
+                'healthy' => 'Healthy',
+                'degraded' => 'Degraded',
+                _ => 'Awaiting telemetry'
+              },
+        onTap: () => inspect(_Lens.health),
+      ),
     ];
     return LayoutBuilder(builder: (context, b) {
       final wide = b.maxWidth >= 780 &&
           b.maxHeight >= 530 &&
           MediaQuery.textScalerOf(context).scale(16) <= 20;
-      final pad = b.maxWidth > 1200 ? 30.0 : 20.0;
-      final signalBar = Material(
-          color: p.isDark ? const Color(0xff202124) : const Color(0xff292a2d),
-          clipBehavior: Clip.antiAlias,
+      final winW = MediaQuery.sizeOf(context).width;
+      final pad = winW < 640 ? 16.0 : (winW < 1320 ? 24.0 : 32.0);
+      final signalBar = Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF141417),
           borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: p.isDark ? p.line : const Color(0xFF27272E),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          type: MaterialType.transparency,
           child: b.maxWidth >= 650
               ? IntrinsicHeight(
-                  child: Row(children: [
-                  for (var i = 0; i < signals.length; i++) ...[
-                    if (i > 0)
-                      const VerticalDivider(
-                          color: Colors.white24,
-                          width: 1,
-                          indent: 16,
-                          endIndent: 16),
-                    Expanded(child: signals[i])
-                  ]
-                ]))
-              : Column(children: signals));
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < signals.length; i++) ...[
+                        if (i > 0)
+                          const VerticalDivider(
+                            color: Colors.white12,
+                            width: 1,
+                            indent: 14,
+                            endIndent: 14,
+                          ),
+                        Expanded(child: signals[i]),
+                      ],
+                    ],
+                  ),
+                )
+              : Column(children: signals),
+        ),
+      );
       if (!wide) {
-        return ListView(padding: EdgeInsets.all(pad), children: [
-          header,
-          const SizedBox(height: 18),
-          SizedBox(height: 356, child: map),
-          const SizedBox(height: 18),
-          directory,
-          const SizedBox(height: 16),
-          signalBar
-        ]);
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1480),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(pad, 20, pad, 32),
+              children: [
+                header,
+                const SizedBox(height: 18),
+                SizedBox(height: 356, child: map),
+                const SizedBox(height: 18),
+                directory,
+                const SizedBox(height: 16),
+                signalBar,
+              ],
+            ),
+          ),
+        );
       }
-      return Padding(
-          padding: EdgeInsets.fromLTRB(pad, 18, pad, 18),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            header,
-            const SizedBox(height: 18),
-            Expanded(
-                child: Row(
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1480),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(pad, 22, pad, 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: 18),
+                Expanded(
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                  Expanded(flex: 7, child: map),
-                  const SizedBox(width: 18),
-                  SizedBox(
-                      width: (b.maxWidth * .31).clamp(260.0, 394.0),
-                      child: directory),
-                ])),
-            const SizedBox(height: 16),
-            signalBar,
-          ]));
+                      Expanded(flex: 7, child: map),
+                      const SizedBox(width: 18),
+                      SizedBox(
+                        width: (b.maxWidth * .31).clamp(260.0, 394.0),
+                        child: directory,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                signalBar,
+              ],
+            ),
+          ),
+        ),
+      );
     });
   }
 }
@@ -305,15 +363,13 @@ class _LotDirectory extends StatelessWidget {
                             Expanded(
                                 flex: free,
                                 child: const ColoredBox(
-                                    color: Color(0xffa21c38),
+                                    color: SentryColors.crimson,
                                     child: SizedBox.expand())),
                           if (total - free - unknown > 0)
                             Expanded(
                                 flex: total - free - unknown,
                                 child: ColoredBox(
-                                    color: p.isDark
-                                        ? const Color(0xff9892a3)
-                                        : const Color(0xff99909c),
+                                    color: p.muted.withValues(alpha: 0.45),
                                     child: const SizedBox.expand())),
                           if (unknown > 0)
                             Expanded(
@@ -398,7 +454,9 @@ class _Inspector extends ConsumerWidget {
                       label: 'Occupancy conflicts',
                       value: '${summary.conflictCount}'),
                 const Divider(height: 24),
-                ExpansionTile(
+                Material(
+                  type: MaterialType.transparency,
+                  child: ExpansionTile(
                     key: Key('expand_bays_$lot'),
                     title: Text('Bay details (${bays.length})'),
                     children: [
@@ -415,6 +473,7 @@ class _Inspector extends ConsumerWidget {
                                             ? 'Occupied'
                                             : 'Unavailable')
                     ]),
+                ),
               ]);
         }
         return CampusMixDonutCard(
@@ -478,7 +537,9 @@ class _Inspector extends ConsumerWidget {
                       : health.overallStatus),
               KeyValueRow(label: 'Scheduler', value: health.schedulerStatus),
               if (failures.isNotEmpty)
-                ExpansionTile(
+                Material(
+                  type: MaterialType.transparency,
+                  child: ExpansionTile(
                     key: const Key('inspect_failed_deliveries'),
                     title: Text('Failed deliveries (${failures.length})'),
                     children: [
@@ -503,6 +564,7 @@ class _Inspector extends ConsumerWidget {
                                   child: const Text('Retry'))
                             ])
                     ]),
+                ),
             ]);
     }
   }

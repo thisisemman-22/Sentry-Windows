@@ -281,24 +281,28 @@ class ParkingRepository {
       final result =
           await listAdminSlots(lotCode: lotCode, offset: offset, limit: 100);
       final page = result.data;
-      if (!result.ok || page == null)
+      if (!result.ok || page == null) {
         return ApiEnvelope(ok: false, error: result.error, meta: result.meta);
+      }
       for (final slot in page.slots) {
         final bay = slot.toSpaceDto();
-        if (compatibility == null || bay.compatibility == compatibility)
+        if (compatibility == null || bay.compatibility == compatibility) {
           spaces.add(bay.copyWith(
               isStale: slot.extra['is_stale'] == true ||
                   (slot.sensed && slot.extra['camera_online'] == false),
               allocationStatus: slot.extra['allocation_status']?.toString() ??
                   (slot.state == 'held' ? 'held' : bay.allocationStatus)));
+        }
       }
       offset += page.slots.length;
-      if (offset >= page.total)
+      if (offset >= page.total) {
         return ApiEnvelope(ok: true, data: spaces, meta: result.meta);
-      if (page.slots.isEmpty)
+      }
+      if (page.slots.isEmpty) {
         return ApiEnvelope.failure(
             code: 'INCOMPLETE_PAGE',
             message: 'The parking service returned an incomplete page.');
+      }
     }
   }
 

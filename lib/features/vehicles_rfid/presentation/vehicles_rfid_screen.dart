@@ -209,7 +209,9 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
     final p = SentryPalette.of(context);
     final ops = ref.watch(desktopOpsControllerProvider);
     final requests = ops.vehicleRequests.where((r) {
-      if (_reqFilter == 'all') return true;
+      if (_reqFilter == 'all') {
+        return true;
+      }
       return r.status == _reqFilter;
     }).toList();
 
@@ -218,33 +220,27 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              const SectionHeader(
-                title: 'User vehicle requests',
-                subtitle: 'Approve eligible vehicles or reject with a reason.',
-              ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final f in const [
-                    'all',
-                    'pending',
-                    'approved',
-                    'rejected'
-                  ])
-                    ChoiceChip(
-                      label: Text(f),
-                      selected: _reqFilter == f,
-                      onSelected: (_) => setState(() => _reqFilter = f),
-                    ),
-                ],
-              ),
-            ],
+          SectionHeader(
+            title: 'User vehicle requests',
+            subtitle: 'Approve eligible vehicles or reject with a reason.',
+            trailing: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final f in const [
+                  'all',
+                  'pending',
+                  'approved',
+                  'rejected'
+                ])
+                  ChoiceChip(
+                    label: Text(f),
+                    selected: _reqFilter == f,
+                    onSelected: (_) => setState(() => _reqFilter = f),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           if (requests.isEmpty)
@@ -345,9 +341,16 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                   height: 36,
                   decoration: BoxDecoration(
                     color: p.subtle,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: p.line),
                   ),
-                  child: Icon(Icons.nfc_rounded, size: 18, color: p.slate),
+                  child: Icon(
+                    Icons.nfc_rounded,
+                    size: 18,
+                    color: ops.rfidTags[i].status == 'active'
+                        ? p.crimson
+                        : p.muted,
+                  ),
                 ),
                 title: ops.rfidTags[i].rfidUid,
                 subtitle: ops.rfidTags[i].assignedUserCode != null
@@ -424,7 +427,9 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                       ),
                   ],
                   onChanged: (v) {
-                    if (v != null) setModalState(() => selectedUserCode = v);
+                    if (v != null) {
+                      setModalState(() => selectedUserCode = v);
+                    }
                   },
                 ),
                 const SizedBox(height: 12),
@@ -438,7 +443,9 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                         value: 'motorcycle', child: Text('Motorcycle')),
                   ],
                   onChanged: (v) {
-                    if (v != null) setModalState(() => vType = v);
+                    if (v != null) {
+                      setModalState(() => vType = v);
+                    }
                   },
                 ),
                 const SizedBox(height: 12),

@@ -238,8 +238,9 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     final clientErrors = request.validate();
     if (ref.read(appConfigProvider).isReal) {
       clientErrors.remove('user_code');
-      if ((request.userCode ?? '').trim().isEmpty)
+      if ((request.userCode ?? '').trim().isEmpty) {
         clientErrors['user_code'] = 'Enter a university ID.';
+      }
     }
     if (clientErrors.isNotEmpty) {
       setState(() {
@@ -1448,6 +1449,8 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     );
   }
 
+  String _enrollmentStatusFilter = 'all';
+
   /// Feature 2: Facial Recognition Enrollment (RA 10173 Compliant)
   /// (`GET / POST / DELETE /api/v1/admin/users/{user_id}/face-enrollment`).
   Widget _buildFacialEnrollmentCard(
@@ -1457,8 +1460,18 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
   ) {
     final sysState = ref.watch(sentryScenarioProvider);
     final filteredUsers = sysState.participantDirectory.where((u) {
+      final st = sysState.faceEnrollments[u.userCode]?.status ??
+          (u.faceEnrolled ? 'enrolled' : 'not_enrolled');
+      if (_enrollmentStatusFilter == 'enrolled' && st != 'enrolled') {
+        return false;
+      }
+      if (_enrollmentStatusFilter == 'not_enrolled' && st == 'enrolled') {
+        return false;
+      }
       final q = _enrollmentUserSearchQuery.trim().toUpperCase();
-      if (q.isEmpty) return true;
+      if (q.isEmpty) {
+        return true;
+      }
       return u.userCode.toUpperCase().contains(q) ||
           u.fullName.toUpperCase().contains(q) ||
           u.email.toUpperCase().contains(q);
@@ -1507,62 +1520,160 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
         _stagedFaceFrames.isNotEmpty &&
         !_isSubmittingEnrollment;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // 1. User Selector Card
-        SentryCard(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final masterDirectoryPane = SentryCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: 'Accounts',
+            subtitle: '${filteredUsers.length} matching records',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('face_enrollment_user_search_field'),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search_rounded, size: 18),
+              hintText: 'Search by name or U-code…',
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => _enrollmentUserSearchQuery = v),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              SectionHeader(
-                title: 'Find an account',
-                subtitle: 'Search by name or university code.',
-                trailing: SizedBox(
-                  width: 280,
-                  child: TextField(
-                    key: const Key('face_enrollment_user_search_field'),
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search_rounded, size: 18),
-                      hintText: 'Search by name or U-code…',
-                      isDense: true,
-                    ),
-                    onChanged: (v) =>
-                        setState(() => _enrollmentUserSearchQuery = v),
-                  ),
-                ),
+              ChoiceChip(
+                label: const Text('All'),
+                selected: _enrollmentStatusFilter == 'all',
+                onSelected: (_) =>
+                    setState(() => _enrollmentStatusFilter = 'all'),
               ),
-              const SizedBox(height: 16),
-              if (_enrollmentUserSearchQuery.trim().isNotEmpty ||
-                  selectedUser == null)
-                SizedBox(
-                    height: 168,
-                    child: filteredUsers.isEmpty
-                        ? const Center(child: Text('No matching accounts'))
-                        : ListView.builder(
-                            itemCount: filteredUsers.length,
-                            itemBuilder: (context, index) {
-                              final u = filteredUsers[index];
-                              return ListTile(
-                                  key: ValueKey(u.userCode),
-                                  title: Text(u.fullName),
-                                  trailing: Text(u.userCode),
-                                  onTap: () => setState(() {
-                                        _selectedEnrollmentUserCode =
-                                            u.userCode;
-                                        _ra10173ConsentAccepted = false;
-                                        _realFetchedEnrollment = null;
-                                        _stagedFaceFrames.clear();
-                                        _enrollmentErrorBanner = null;
-                                        _enrollmentSuccessBanner = null;
-                                      }));
-                            })),
+              ChoiceChip(
+                label: const Text('Enrolled'),
+                selected: _enrollmentStatusFilter == 'enrolled',
+                onSelected: (_) =>
+                    setState(() => _enrollmentStatusFilter = 'enrolled'),
+              ),
+              ChoiceChip(
+                label: const Text('Not enrolled'),
+                selected: _enrollmentStatusFilter == 'not_enrolled',
+                onSelected: (_) =>
+                    setState(() => _enrollmentStatusFilter = 'not_enrolled'),
+              ),
             ],
           ),
-        ),
-        const SizedBox(height: 18),
+          const SizedBox(height: 12),
+          Divider(color: p.line, height: 1),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 440,
+            child: filteredUsers.isEmpty
+                ? const EmptyState(
+                    icon: Icons.person_search_outlined,
+                    title: 'No matching accounts',
+                    message: 'Try a different name, U-code, or status filter.',
+                  )
+                : Material(
+                    type: MaterialType.transparency,
+                    child: ListView.separated(
+                      itemCount: filteredUsers.length,
+                      separatorBuilder: (_, __) =>
+                          Divider(color: p.line, height: 1),
+                      itemBuilder: (context, index) {
+                        final u = filteredUsers[index];
+                        final st = sysState.faceEnrollments[u.userCode]?.status ??
+                            (u.faceEnrolled ? 'enrolled' : 'not_enrolled');
+                        final isSelected =
+                            selectedUser?.userCode == u.userCode;
+                        return InkWell(
+                          key: ValueKey(u.userCode),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() {
+                            _selectedEnrollmentUserCode = u.userCode;
+                            _ra10173ConsentAccepted = false;
+                            _realFetchedEnrollment = null;
+                            _stagedFaceFrames.clear();
+                            _enrollmentErrorBanner = null;
+                            _enrollmentSuccessBanner = null;
+                          }),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? p.crimsonTint.withValues(alpha: 0.55)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border(
+                                left: BorderSide(
+                                  color: isSelected
+                                      ? p.crimson
+                                      : Colors.transparent,
+                                  width: 3,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                MonogramAvatar(
+                                  name: u.fullName,
+                                  size: 32,
+                                  highlight: isSelected,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        u.fullName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.text,
+                                        ),
+                                      ),
+                                      Text(
+                                        u.userCode,
+                                        style: SentryTheme.mono(
+                                          fontSize: 11.5,
+                                          color: p.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                StatusPill(
+                                  label: st == 'enrolled'
+                                      ? 'Enrolled'
+                                      : 'Pending',
+                                  tone: st == 'enrolled'
+                                      ? PillTone.ok
+                                      : PillTone.neutral,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
 
+    final detailDossierPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         if (_enrollmentSuccessBanner != null) ...[
           Callout(
             tone: PillTone.ok,
@@ -1570,9 +1681,8 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             title: 'Biometric enrollment updated',
             message: _enrollmentSuccessBanner!,
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
         ],
-
         if (_enrollmentErrorBanner != null) ...[
           Callout(
             tone: PillTone.err,
@@ -1580,58 +1690,58 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             title: 'Facial enrollment notice',
             message: _enrollmentErrorBanner!,
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
         ],
-
         if (selectedUser == null || enrollmentStatus == null)
           const SentryCard(
             child: EmptyState(
               icon: Icons.person_search_outlined,
               title: 'No user selected',
               message:
-                  'Select a registered user above to inspect biometric status and capture facial templates.',
+                  'Select a registered account from the directory to inspect biometric status and capture facial templates.',
             ),
           )
-        else
-          // 2. Two-column layout: Enrollment Status Card + RA 10173 Consent & Capture Card
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 820;
-              final statusCard = _buildEnrollmentStatusCard(
-                context,
-                p,
-                actor,
-                selectedUser,
-                enrollmentStatus,
-              );
-              final captureCard = _buildConsentAndCaptureCard(
-                context,
-                p,
-                actor,
-                selectedUser,
-                canSubmitEnrollment,
-              );
-              if (!wide) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    statusCard,
-                    const SizedBox(height: 18),
-                    captureCard,
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 5, child: statusCard),
-                  const SizedBox(width: 18),
-                  Expanded(flex: 6, child: captureCard),
-                ],
-              );
-            },
+        else ...[
+          _buildEnrollmentStatusCard(
+            context,
+            p,
+            actor,
+            selectedUser,
+            enrollmentStatus,
           ),
+          const SizedBox(height: 18),
+          _buildConsentAndCaptureCard(
+            context,
+            p,
+            actor,
+            selectedUser,
+            canSubmitEnrollment,
+          ),
+        ],
       ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 960) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              masterDirectoryPane,
+              const SizedBox(height: 18),
+              detailDossierPane,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 340, child: masterDirectoryPane),
+            const SizedBox(width: 18),
+            Expanded(child: detailDossierPane),
+          ],
+        );
+      },
     );
   }
 
@@ -1651,15 +1761,13 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     };
 
     return SentryCard(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(
             title: 'Enrollment status',
             subtitle: '${selectedUser.fullName} · ${selectedUser.userCode}',
-            hint:
-                'ArcFace template metadata only; raw face photos are never stored or returned.',
             trailing: StatusPill(
               key: const Key('face_enrollment_status_pill'),
               label: statusDto.status,
@@ -1667,7 +1775,7 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
               monospace: true,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           KeyValueRow(
             label: 'Enrolled at',
             value: ManilaTime.formatDateTime(statusDto.enrolledAtUtc),
@@ -1678,97 +1786,102 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             value: statusDto.consentVersion,
             mono: true,
           ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                key: const Key('revoke_face_enrollment_button'),
-                onPressed: isEnrolled && !_isRevokingEnrollment
-                    ? () => _confirmAndRevokeFaceEnrollment(actor, selectedUser)
-                    : null,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: SentryColors.crimson,
-                ),
-                icon: const Icon(Icons.delete_forever_outlined, size: 18),
-                label: Text(
-                  _isRevokingEnrollment
-                      ? 'Deleting embedding…'
-                      : 'Revoke & Delete Embedding',
-                ),
-              ),
-              TextButton.icon(
-                onPressed: () {
-                  final history = ref
-                      .read(desktopOpsControllerProvider)
-                      .faceHistory
-                      .where((h) => h.userCode == selectedUser.userCode)
-                      .toList();
-                  showDetailsSheet<void>(
-                    context,
-                    frosted: true,
-                    title: 'Biometric metadata',
-                    subtitle:
-                        '${selectedUser.fullName} (${selectedUser.userCode})',
-                    builder: (ctx) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        KeyValueRow(
-                          label: 'User ID',
-                          value: selectedUser.userId,
-                          mono: true,
-                        ),
-                        KeyValueRow(
-                          label: 'Status',
-                          value: statusDto.status,
-                          mono: true,
-                        ),
-                        KeyValueRow(
-                          label: 'Face template ID',
-                          value:
-                              statusDto.faceTemplateId ?? 'None (not_enrolled)',
-                          mono: true,
-                        ),
-                        KeyValueRow(
-                          label: 'Model version',
-                          value: statusDto.modelVersion,
-                          mono: true,
-                        ),
-                        KeyValueRow(
-                          label: 'Encrypted ref',
-                          value: statusDto.artifactReference ?? '—',
-                          mono: true,
-                        ),
-                        KeyValueRow(
-                          label: 'Retention expires',
-                          value: ManilaTime.formatDateTime(
-                            statusDto.retentionExpiresAtUtc,
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () {
+                    final history = ref
+                        .read(desktopOpsControllerProvider)
+                        .faceHistory
+                        .where((h) => h.userCode == selectedUser.userCode)
+                        .toList();
+                    showDetailsSheet<void>(
+                      context,
+                      frosted: true,
+                      title: 'Biometric metadata',
+                      subtitle:
+                          '${selectedUser.fullName} (${selectedUser.userCode})',
+                      builder: (ctx) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          KeyValueRow(
+                            label: 'User ID',
+                            value: selectedUser.userId,
+                            mono: true,
                           ),
-                          mono: true,
-                        ),
-                        if (history.isNotEmpty) ...[
-                          const Divider(height: 24),
-                          const SectionHeader(
-                            title: 'Consent & enrollment history',
+                          KeyValueRow(
+                            label: 'Status',
+                            value: statusDto.status,
+                            mono: true,
                           ),
-                          const SizedBox(height: 8),
-                          for (final h in history)
-                            KeyValueRow(
-                              label: '${h.action} (${h.consentVersion})',
-                              value:
-                                  '${h.actorUserCode} · ${ManilaTime.formatDateTime(h.occurredAtUtc)}',
-                              mono: true,
+                          KeyValueRow(
+                            label: 'Face template ID',
+                            value: statusDto.faceTemplateId ??
+                                'None (not_enrolled)',
+                            mono: true,
+                          ),
+                          KeyValueRow(
+                            label: 'Model version',
+                            value: statusDto.modelVersion,
+                            mono: true,
+                          ),
+                          KeyValueRow(
+                            label: 'Encrypted ref',
+                            value: statusDto.artifactReference ?? '—',
+                            mono: true,
+                          ),
+                          KeyValueRow(
+                            label: 'Retention expires',
+                            value: ManilaTime.formatDateTime(
+                              statusDto.retentionExpiresAtUtc,
                             ),
+                            mono: true,
+                          ),
+                          if (history.isNotEmpty) ...[
+                            const Divider(height: 24),
+                            const SectionHeader(
+                              title: 'Consent & enrollment history',
+                            ),
+                            const SizedBox(height: 8),
+                            for (final h in history)
+                              KeyValueRow(
+                                label: '${h.action} (${h.consentVersion})',
+                                value:
+                                    '${h.actorUserCode} · ${ManilaTime.formatDateTime(h.occurredAtUtc)}',
+                                mono: true,
+                              ),
+                          ],
                         ],
-                      ],
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.info_outline_rounded, size: 17),
-                label: const Text('Inspect technical metadata'),
-              ),
-            ],
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.description_outlined, size: 17),
+                  label: const Text('Inspect technical metadata'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('revoke_face_enrollment_button'),
+                  onPressed: isEnrolled && !_isRevokingEnrollment
+                      ? () =>
+                          _confirmAndRevokeFaceEnrollment(actor, selectedUser)
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: SentryColors.crimson,
+                  ),
+                  icon: const Icon(Icons.delete_forever_outlined, size: 18),
+                  label: Text(
+                    _isRevokingEnrollment
+                        ? 'Deleting embedding…'
+                        : 'Revoke & Delete Embedding',
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1783,7 +1896,7 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     bool canSubmitEnrollment,
   ) {
     return SentryCard(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1794,14 +1907,16 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Mandatory RA 10173 Consent Gate Checkbox
+          // Mandatory RA 10173 Consent Gate Checkbox (neutral architectural frame)
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: p.subtle,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: _ra10173ConsentAccepted ? p.ok : p.line,
+                color: _ra10173ConsentAccepted
+                    ? p.crimson.withValues(alpha: 0.42)
+                    : p.line,
               ),
             ),
             child: Material(
@@ -1833,35 +1948,42 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
           const SizedBox(height: 16),
 
           // Upload & Webcam Buttons (disabled until consent checkbox is checked!)
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              OutlinedButton.icon(
-                key: const Key('upload_face_images_button'),
-                onPressed:
-                    _ra10173ConsentAccepted ? _pickFaceImagesFromDisk : null,
-                icon: const Icon(Icons.upload_file_rounded, size: 18),
-                label: const Text('Upload Face Images (1–5 photos)'),
-              ),
-              OutlinedButton.icon(
-                key: const Key('capture_webcam_button'),
-                onPressed:
-                    _ra10173ConsentAccepted ? _captureFromWebcamFrame : null,
-                icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                label: const Text('Capture from Webcam'),
-              ),
-            ],
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('upload_face_images_button'),
+                  onPressed: _ra10173ConsentAccepted
+                      ? _pickFaceImagesFromDisk
+                      : null,
+                  icon: const Icon(Icons.upload_file_rounded, size: 18),
+                  label: const Text('Upload Face Images (1–5 photos)'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('capture_webcam_button'),
+                  onPressed: _ra10173ConsentAccepted
+                      ? _captureFromWebcamFrame
+                      : null,
+                  icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                  label: const Text('Capture from Webcam'),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
 
           // In-memory thumbnail previews before submission
           if (_stagedFaceFrames.isEmpty)
             Container(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: p.subtle,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.line),
               ),
               child: Text(
                 _ra10173ConsentAccepted
@@ -1970,16 +2092,19 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             ),
 
           const SizedBox(height: 18),
-          FilledButton.icon(
-            key: const Key('submit_face_enrollment_button'),
-            onPressed: canSubmitEnrollment
-                ? () => _submitFacialEnrollment(actor, selectedUser)
-                : null,
-            icon: const Icon(Icons.verified_user_outlined, size: 18),
-            label: Text(
-              _isSubmittingEnrollment
-                  ? 'Extracting ArcFace embedding…'
-                  : 'Enroll ArcFace embedding (${_stagedFaceFrames.length} frame${_stagedFaceFrames.length == 1 ? '' : 's'})',
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.icon(
+              key: const Key('submit_face_enrollment_button'),
+              onPressed: canSubmitEnrollment
+                  ? () => _submitFacialEnrollment(actor, selectedUser)
+                  : null,
+              icon: const Icon(Icons.verified_user_outlined, size: 18),
+              label: Text(
+                _isSubmittingEnrollment
+                    ? 'Extracting ArcFace embedding…'
+                    : 'Enroll ArcFace embedding (${_stagedFaceFrames.length} frame${_stagedFaceFrames.length == 1 ? '' : 's'})',
+              ),
             ),
           ),
         ],
@@ -2663,47 +2788,51 @@ class _Phase4AccountRegistrationCardState
             },
           ),
           const SizedBox(height: 18),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                key: const Key('p4_submit_button'),
-                onPressed: (form.isSubmitting || blocked) ? null : _submit,
-                icon: const Icon(Icons.send_rounded, size: 18),
-                label: Text(
-                  blocked
-                      ? 'Wait ${form.retryAfterRemaining}s'
-                      : (form.isSubmitting
-                          ? 'Submitting…'
-                          : 'Submit ${_flowLabel(form.flow)}'),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 12,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (form.pendingIdempotencyKey != null)
+                  Text(
+                    'Idempotency key active (${form.pendingIdempotencyKey!.substring(0, 8)}…)',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontFamily: 'monospace',
+                        ),
+                  ),
+                OutlinedButton.icon(
+                  key: const Key('p4_clear_button'),
+                  onPressed: form.isSubmitting
+                      ? null
+                      : () {
+                          ctrl.resetAll();
+                          _identifierCtrl.clear();
+                          _issuerCtrl.clear();
+                          _emailCtrl.clear();
+                          _fullNameCtrl.clear();
+                          _buildingCtrl.clear();
+                          _attestationCtrl.clear();
+                        },
+                  icon: const Icon(Icons.clear_all_rounded, size: 18),
+                  label: const Text('Clear'),
                 ),
-              ),
-              OutlinedButton.icon(
-                key: const Key('p4_clear_button'),
-                onPressed: form.isSubmitting
-                    ? null
-                    : () {
-                        ctrl.resetAll();
-                        _identifierCtrl.clear();
-                        _issuerCtrl.clear();
-                        _emailCtrl.clear();
-                        _fullNameCtrl.clear();
-                        _buildingCtrl.clear();
-                        _attestationCtrl.clear();
-                      },
-                icon: const Icon(Icons.clear_all_rounded, size: 18),
-                label: const Text('Clear'),
-              ),
-              if (form.pendingIdempotencyKey != null)
-                Text(
-                  'Idempotency key active (${form.pendingIdempotencyKey!.substring(0, 8)}…)',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontFamily: 'monospace',
-                      ),
+                FilledButton.icon(
+                  key: const Key('p4_submit_button'),
+                  onPressed: (form.isSubmitting || blocked) ? null : _submit,
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: Text(
+                    blocked
+                        ? 'Wait ${form.retryAfterRemaining}s'
+                        : (form.isSubmitting
+                            ? 'Submitting…'
+                            : 'Submit ${_flowLabel(form.flow)}'),
+                  ),
                 ),
-            ],
+              ],
+            ),
           ),
           if (form.lastReceipt != null) ...[
             const SizedBox(height: 18),

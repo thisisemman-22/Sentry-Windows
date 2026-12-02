@@ -41,8 +41,9 @@ final _directoryPage = FutureProvider.autoDispose
       status: q.status == 'all' ? null : q.status,
       offset: q.page * 25,
       limit: 25);
-  if (!result.ok || result.data == null)
+  if (!result.ok || result.data == null) {
     throw StateError(result.error?.message ?? 'Directory unavailable');
+  }
   final data = result.data!;
   return (
     total: data.total,
@@ -163,18 +164,22 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Align(
-                      alignment: Alignment.centerRight,
-                      child: DropdownButton<bool>(
-                          value: _recoverActivation,
-                          items: const [
-                            DropdownMenuItem(
-                                value: false,
-                                child: Text('Register or reclaim account')),
-                            DropdownMenuItem(
-                                value: true, child: Text('Recover activation')),
-                          ],
-                          onChanged: (v) =>
-                              setState(() => _recoverActivation = v ?? false))),
+                    alignment: Alignment.centerRight,
+                    child: SegmentTabs(
+                      labels: const [
+                        'Register or reclaim account',
+                        'Recover activation',
+                      ],
+                      icons: const [
+                        Icons.app_registration_rounded,
+                        Icons.key_rounded,
+                      ],
+                      selected: _recoverActivation ? 1 : 0,
+                      onChanged: (i) =>
+                          setState(() => _recoverActivation = i == 1),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   if (!_recoverActivation)
                     AdministrationScreen(
                       embeddedSubTab: 0,
@@ -185,7 +190,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         setState(() => _recoverActivation = true);
                       },
                     ),
-                  const SizedBox(height: 18),
                   if (_recoverActivation)
                     AdministrationScreen(
                       embeddedSubTab: 1,
@@ -241,7 +245,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
         ? dir
         : allRows.where((u) {
             final effectiveStatus = opsCtrl.userStatusFor(u);
-            if (_roleFilter != 'all' && u.roleCode != _roleFilter) return false;
+            if (_roleFilter != 'all' && u.roleCode != _roleFilter) {
+              return false;
+            }
             if (_statusFilter != 'all' && effectiveStatus != _statusFilter) {
               return false;
             }
@@ -256,160 +262,181 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             return true;
           }).toList();
 
+    Widget buildToolbarActions() {
+      return Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          if (real)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.pending_actions_outlined, size: 17),
+              label: const Text('Reset approvals'),
+              onPressed: () {
+                final repo = ref.read(adminUsersRepositoryProvider);
+                showRecordInspector(
+                  context,
+                  title: 'Password reset approvals',
+                  load: repo.listPasswordResets,
+                  content: (ctx, data) => recordList(
+                    data.approvals.map(
+                      (a) => SentryRowTile(
+                        title: a.reason.isEmpty ? 'Password reset' : a.reason,
+                        subtitle: a.createdAtUtc == null
+                            ? null
+                            : ManilaTime.formatDateTime(a.createdAtUtc!),
+                        badges: [
+                          StatusPill(label: a.status, tone: PillTone.neutral),
+                        ],
+                        actions: [
+                          if (a.status == 'pending' &&
+                              a.requestedByUserId != actor.userId &&
+                              a.targetUserId != actor.userId)
+                            OutlinedButton(
+                              child: const Text('Review request'),
+                              onPressed: () async {
+                                final approved = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (dialog) => AlertDialog(
+                                    title: const Text('Approve password reset?'),
+                                    content: Text(
+                                      'Target account: ${a.targetUserId}\nReason: ${a.reason}',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialog, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialog, true),
+                                        child: const Text('Approve reset'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (approved != true || !ctx.mounted) {
+                                  return;
+                                }
+                                Navigator.pop(ctx);
+                                final response =
+                                    await repo.approvePasswordReset(
+                                  a.approvalId,
+                                );
+                                if (context.mounted) {
+                                  showSentryToast(
+                                    context,
+                                    response.ok
+                                        ? 'Reset approved'
+                                        : response.error?.message ??
+                                            'Approval failed',
+                                    tone: response.ok
+                                        ? PillTone.ok
+                                        : PillTone.err,
+                                  );
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    empty: 'No reset requests.',
+                  ),
+                );
+              },
+            ),
+          OutlinedButton.icon(
+            key: const Key('manage_general_password'),
+            icon: const Icon(Icons.key_outlined, size: 17),
+            label: const Text('First-login password'),
+            onPressed: () async {
+              await showDetailsSheet<void>(
+                context,
+                title: 'General first-login password',
+                subtitle:
+                    'Temporary password for newly created or reset accounts.',
+                builder: (ctx) => Consumer(
+                  builder: (ctx, ref, _) {
+                    final gp = ref
+                        .watch(desktopOpsControllerProvider)
+                        .generalPassword;
+                    final revealed = gp?.revealedValue;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SelectableText(
+                          revealed ?? gp?.maskedValue ?? '••••••••',
+                          key: const Key('general_password_display_text'),
+                          style: SentryTheme.mono(fontSize: 18, color: p.text),
+                        ),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton(
+                              key: const Key('general_password_show_btn'),
+                              child: Text(revealed == null ? 'Show' : 'Hide'),
+                              onPressed: () async {
+                                if (revealed != null) {
+                                  opsCtrl.hideGeneralPassword();
+                                  return;
+                                }
+                                await opsCtrl.revealGeneralPassword(
+                                    actor: actor);
+                                if (!ctx.mounted && mounted) {
+                                  opsCtrl.hideGeneralPassword();
+                                }
+                              },
+                            ),
+                            FilledButton(
+                              key: const Key('general_password_change_btn'),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _openChangeGeneralPasswordDialog(actor);
+                              },
+                              child: const Text('Change password'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              );
+              if (mounted) {
+                opsCtrl.hideGeneralPassword();
+              }
+            },
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (ref.watch(appConfigProvider).isReal)
-          Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                  icon: const Icon(Icons.pending_actions_outlined),
-                  label: const Text('Reset approvals'),
-                  onPressed: () {
-                    final repo = ref.read(adminUsersRepositoryProvider);
-                    showRecordInspector(context,
-                        title: 'Password reset approvals',
-                        load: repo.listPasswordResets,
-                        content: (ctx, data) => recordList(
-                            data.approvals.map((a) => SentryRowTile(
-                                    title: a.reason.isEmpty
-                                        ? 'Password reset'
-                                        : a.reason,
-                                    subtitle: a.createdAtUtc == null
-                                        ? null
-                                        : ManilaTime.formatDateTime(
-                                            a.createdAtUtc!),
-                                    badges: [
-                                      StatusPill(
-                                          label: a.status,
-                                          tone: PillTone.neutral)
-                                    ],
-                                    actions: [
-                                      if (a.status == 'pending' &&
-                                          a.requestedByUserId != actor.userId &&
-                                          a.targetUserId != actor.userId)
-                                        OutlinedButton(
-                                            child: const Text('Review request'),
-                                            onPressed: () async {
-                                              final approved = await showDialog<
-                                                      bool>(
-                                                  context: ctx,
-                                                  builder: (dialog) =>
-                                                      AlertDialog(
-                                                          title: const Text(
-                                                              'Approve password reset?'),
-                                                          content: Text(
-                                                              'Target account: ${a.targetUserId}\nReason: ${a.reason}'),
-                                                          actions: [
-                                                            TextButton(
-                                                                onPressed: () =>
-                                                                    Navigator.pop(
-                                                                        dialog,
-                                                                        false),
-                                                                child: const Text(
-                                                                    'Cancel')),
-                                                            FilledButton(
-                                                                onPressed: () =>
-                                                                    Navigator.pop(
-                                                                        dialog,
-                                                                        true),
-                                                                child: const Text(
-                                                                    'Approve reset')),
-                                                          ]));
-                                              if (approved != true ||
-                                                  !ctx.mounted) {
-                                                return;
-                                              }
-                                              Navigator.pop(ctx);
-                                              final response = await repo
-                                                  .approvePasswordReset(
-                                                      a.approvalId);
-                                              if (context.mounted) {
-                                                showSentryToast(
-                                                    context,
-                                                    response.ok
-                                                        ? 'Reset approved'
-                                                        : response.error
-                                                                ?.message ??
-                                                            'Approval failed',
-                                                    tone: response.ok
-                                                        ? PillTone.ok
-                                                        : PillTone.err);
-                                              }
-                                            }),
-                                    ])),
-                            empty: 'No reset requests.'));
-                  })),
-        Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-                key: const Key('manage_general_password'),
-                icon: const Icon(Icons.key_outlined),
-                label: const Text('First-login password'),
-                onPressed: () async {
-                  await showDetailsSheet<void>(context,
-                      title: 'General first-login password',
-                      subtitle:
-                          'Temporary password for newly created or reset accounts.',
-                      builder: (ctx) => Consumer(builder: (ctx, ref, _) {
-                            final gp = ref
-                                .watch(desktopOpsControllerProvider)
-                                .generalPassword;
-                            final revealed = gp?.revealedValue;
-                            return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  SelectableText(
-                                      revealed ?? gp?.maskedValue ?? '••••••••',
-                                      key: const Key(
-                                          'general_password_display_text'),
-                                      style: SentryTheme.mono(
-                                          fontSize: 18, color: p.text)),
-                                  const SizedBox(height: 16),
-                                  Wrap(spacing: 8, runSpacing: 8, children: [
-                                    OutlinedButton(
-                                        key: const Key(
-                                            'general_password_show_btn'),
-                                        child: Text(
-                                            revealed == null ? 'Show' : 'Hide'),
-                                        onPressed: () async {
-                                          if (revealed != null) {
-                                            opsCtrl.hideGeneralPassword();
-                                            return;
-                                          }
-                                          await opsCtrl.revealGeneralPassword(
-                                              actor: actor);
-                                          if (!ctx.mounted && mounted) {
-                                            opsCtrl.hideGeneralPassword();
-                                          }
-                                        }),
-                                    FilledButton(
-                                        key: const Key(
-                                            'general_password_change_btn'),
-                                        onPressed: () {
-                                          Navigator.pop(ctx);
-                                          _openChangeGeneralPasswordDialog(
-                                              actor);
-                                        },
-                                        child: const Text('Change password')),
-                                  ]),
-                                ]);
-                          }));
-                  if (mounted) opsCtrl.hideGeneralPassword();
-                })),
-        const SizedBox(height: 12),
         SentryCard(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 280,
+              SectionHeader(
+                title: 'Account directory',
+                subtitle:
+                    'Manage user roles, status, and temporary first-login access.',
+                trailing: buildToolbarActions(),
+              ),
+              const SizedBox(height: 16),
+              Divider(color: p.line, height: 1),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 680;
+                  final searchField = SizedBox(
+                    width: wide ? 320 : double.infinity,
                     child: TextField(
                       key: const Key('users_search_field'),
                       decoration: const InputDecoration(
@@ -421,101 +448,159 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         _search = v;
                       }),
                     ),
-                  ),
-                  TextButton.icon(
-                      icon: const Icon(Icons.tune_rounded, size: 17),
-                      label: Text(_filtersOpen
+                  );
+                  final filtersBtn = OutlinedButton.icon(
+                    icon: const Icon(Icons.tune_rounded, size: 17),
+                    label: Text(
+                      _filtersOpen
                           ? 'Hide filters'
                           : [_roleFilter, _statusFilter].any((v) => v != 'all')
                               ? 'Filters applied'
-                              : 'Filters'),
-                      onPressed: () =>
-                          setState(() => _filtersOpen = !_filtersOpen)),
-                  if (_filtersOpen)
-                    SizedBox(
-                      width: 170,
-                      child: DropdownButtonFormField<String>(
-                        key: const Key('users_role_filter'),
-                        initialValue: _roleFilter,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Role'),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'all', child: Text('All roles')),
-                          DropdownMenuItem(
-                              value: 'student', child: Text('Student')),
-                          DropdownMenuItem(
-                              value: 'faculty', child: Text('Faculty')),
-                          DropdownMenuItem(
-                              value: 'staff', child: Text('Staff')),
-                          DropdownMenuItem(
-                              value: 'guard', child: Text('Guard')),
-                          DropdownMenuItem(
-                              value: 'administrator',
-                              child: Text('Administrator')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null)
-                            setState(() {
-                              _page = 0;
-                              _roleFilter = v;
-                            });
-                        },
-                      ),
+                              : 'Filters',
                     ),
-                  if (_filtersOpen)
-                    SizedBox(
-                      width: 190,
-                      child: DropdownButtonFormField<String>(
-                        key: const Key('users_status_filter'),
-                        initialValue: _statusFilter,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Status'),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'all', child: Text('All statuses')),
-                          DropdownMenuItem(
-                              value: 'active', child: Text('Active')),
-                          DropdownMenuItem(
-                              value: 'suspended', child: Text('Suspended')),
-                          DropdownMenuItem(
-                              value: 'first_login_required',
-                              child: Text('First login required')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null)
-                            setState(() {
-                              _page = 0;
-                              _statusFilter = v;
-                            });
-                        },
+                    onPressed: () =>
+                        setState(() => _filtersOpen = !_filtersOpen),
+                  );
+                  final filterControls = Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 10,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (_filtersOpen) ...[
+                        SizedBox(
+                          width: 165,
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('users_role_filter'),
+                            initialValue: _roleFilter,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Role',
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'all', child: Text('All roles')),
+                              DropdownMenuItem(
+                                  value: 'student', child: Text('Student')),
+                              DropdownMenuItem(
+                                  value: 'faculty', child: Text('Faculty')),
+                              DropdownMenuItem(
+                                  value: 'staff', child: Text('Staff')),
+                              DropdownMenuItem(
+                                  value: 'guard', child: Text('Guard')),
+                              DropdownMenuItem(
+                                  value: 'administrator',
+                                  child: Text('Administrator')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() {
+                                  _page = 0;
+                                  _roleFilter = v;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        SizedBox(
+                          width: 185,
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('users_status_filter'),
+                            initialValue: _statusFilter,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Status',
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'all', child: Text('All statuses')),
+                              DropdownMenuItem(
+                                  value: 'active', child: Text('Active')),
+                              DropdownMenuItem(
+                                  value: 'suspended', child: Text('Suspended')),
+                              DropdownMenuItem(
+                                  value: 'first_login_required',
+                                  child: Text('First login required')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() {
+                                  _page = 0;
+                                  _statusFilter = v;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                      filtersBtn,
+                    ],
+                  );
+                  if (!wide) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        searchField,
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: filterControls,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      searchField,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: filterControls,
+                        ),
                       ),
-                    ),
-                ],
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 18),
               if (real && response?.valueOrNull != null)
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  Text(
-                      'Page ${_page + 1} of ${((response!.valueOrNull!.total + 24) ~/ 25).clamp(1, 1 << 30)}'),
-                  IconButton(
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Page ${_page + 1} of ${((response!.valueOrNull!.total + 24) ~/ 25).clamp(1, 1 << 30)}',
+                      style: SentryTheme.mono(fontSize: 12.5, color: p.muted),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
                       tooltip: 'Previous page',
                       onPressed:
                           _page == 0 ? null : () => setState(() => _page--),
-                      icon: const Icon(Icons.chevron_left)),
-                  IconButton(
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    IconButton(
                       tooltip: 'Next page',
                       onPressed: (_page + 1) * 25 >= response.valueOrNull!.total
                           ? null
                           : () => setState(() => _page++),
-                      icon: const Icon(Icons.chevron_right))
-                ]),
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
               if (response?.isLoading == true && response?.valueOrNull == null)
                 const LinearProgressIndicator()
               else if (response?.hasError == true)
-                TextButton(
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
                     onPressed: () => ref.invalidate(_directoryPage(query)),
-                    child: const Text('Directory unavailable · Retry'))
+                    child: const Text('Directory unavailable · Retry'),
+                  ),
+                )
               else if (filtered.isEmpty)
                 const EmptyState(
                   showBrandLogo: true,
@@ -850,7 +935,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         value: 'administrator', child: Text('Administrator')),
                   ],
                   onChanged: (v) {
-                    if (v != null) setModalState(() => role = v);
+                    if (v != null) {
+                      setModalState(() => role = v);
+                    }
                   },
                 ),
               ],
@@ -907,7 +994,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         value: 'motorcycle', child: Text('Motorcycle')),
                   ],
                   onChanged: (v) {
-                    if (v != null) setModalState(() => vType = v);
+                    if (v != null) {
+                      setModalState(() => vType = v);
+                    }
                   },
                 ),
                 const SizedBox(height: 12),

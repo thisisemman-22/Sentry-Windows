@@ -10,9 +10,9 @@ import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/fixtures/synthetic_fixtures.dart';
+import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../../shared/models/parking_models.dart';
 import '../../../shared/models/spec_2026_models.dart';
-import '../../overview/presentation/spatial_glass.dart';
 import 'lot_blueprint_canvas.dart';
 
 /// View 5: `Parking` — surveyed Lots `B1–B5` interactive overhead blueprints
@@ -82,10 +82,14 @@ class _ParkingManagementScreenState
       _ => false,
     };
 
-    final floatingTabStrip = SpatialGlass(
-      strong: true,
-      radius: 999,
-      padding: const EdgeInsets.all(5),
+    final p = SentryPalette.of(context);
+    final lotTabBar = Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: p.subtle,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.line),
+      ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -101,7 +105,7 @@ class _ParkingManagementScreenState
                       meta.lotCode;
                 },
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
             ],
             _LotTabPill(
               key: const Key('parking_tab_MATRIX'),
@@ -111,7 +115,7 @@ class _ParkingManagementScreenState
                 ref.read(selectedParkingLotProvider.notifier).state = 'MATRIX';
               },
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
             _LotTabPill(
               key: const Key('parking_tab_RULES'),
               label: 'Parking Rules',
@@ -131,54 +135,67 @@ class _ParkingManagementScreenState
           title: 'Parking map',
           actions: [
             if (isAdmin && config.isReal) ...[
-              TextButton.icon(
-                  icon: const Icon(Icons.report_outlined),
-                  label: const Text('Conflicts'),
-                  onPressed: () {
-                    final repo = ref.read(parkingRepositoryProvider);
-                    showRecordInspector(context,
-                        title: 'Parking conflicts',
-                        load: repo.listParkingConflicts,
-                        content: (ctx, data) => recordList(
-                            data.conflicts.map((c) => SentryRowTile(
-                                title: (c['space_code'] ??
-                                        c['slot_code'] ??
-                                        'Parking conflict')
-                                    .toString(),
-                                subtitle: (c['reason'] ?? c['lot_code'])
-                                    ?.toString())),
-                            empty: 'No parking conflicts.'));
-                  }),
               OutlinedButton.icon(
-                  icon: const Icon(Icons.download_outlined),
-                  label: const Text('Slot table CSV'),
-                  onPressed: () async {
-                    final repo = ref.read(parkingRepositoryProvider);
-                    try {
-                      final dest = await getSaveLocation(
-                          suggestedName: 'campus-slot-table.csv');
-                      if (dest == null) return;
-                      final response = await repo.downloadAdminSlotTableCsv();
-                      if (!response.ok || response.data == null) {
-                        throw StateError('Download unavailable');
-                      }
-                      await File(dest.path).writeAsBytes(response.data!);
-                      if (context.mounted) {
-                        showSentryToast(context, 'Slot table saved');
-                      }
-                    } catch (_) {
-                      if (context.mounted) {
-                        showSentryToast(context, 'Unable to save slot table',
-                            tone: PillTone.err);
-                      }
+                icon: const Icon(Icons.report_outlined, size: 17),
+                label: const Text('Conflicts'),
+                onPressed: () {
+                  final repo = ref.read(parkingRepositoryProvider);
+                  showRecordInspector(
+                    context,
+                    title: 'Parking conflicts',
+                    load: repo.listParkingConflicts,
+                    content: (ctx, data) => recordList(
+                      data.conflicts.map(
+                        (c) => SentryRowTile(
+                          title: (c['space_code'] ??
+                                  c['slot_code'] ??
+                                  'Parking conflict')
+                              .toString(),
+                          subtitle: (c['reason'] ?? c['lot_code'])?.toString(),
+                        ),
+                      ),
+                      empty: 'No parking conflicts.',
+                    ),
+                  );
+                },
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.download_outlined, size: 17),
+                label: const Text('Slot table CSV'),
+                onPressed: () async {
+                  final repo = ref.read(parkingRepositoryProvider);
+                  try {
+                    final dest = await getSaveLocation(
+                        suggestedName: 'campus-slot-table.csv');
+                    if (dest == null) {
+                      return;
                     }
-                  }),
+                    final response = await repo.downloadAdminSlotTableCsv();
+                    if (!response.ok || response.data == null) {
+                      throw StateError('Download unavailable');
+                    }
+                    await File(dest.path).writeAsBytes(response.data!);
+                    if (context.mounted) {
+                      showSentryToast(context, 'Slot table saved');
+                    }
+                  } catch (_) {
+                    if (context.mounted) {
+                      showSentryToast(context, 'Unable to save slot table',
+                          tone: PillTone.err);
+                    }
+                  }
+                },
+              ),
             ]
           ],
           subtitle:
               'BatStateU Alangilan parking blueprints (Lots B1–B5) and campus rules.',
         ),
         const SizedBox(height: 18),
+        // Lot tabs placed cleanly OUTSIDE SmoothSwitcher so keys remain unique
+        // during cross-fade transitions without overlapping the blueprint map.
+        lotTabBar,
+        const SizedBox(height: 16),
         SentryCard(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -204,6 +221,7 @@ class _ParkingManagementScreenState
                 trailing: (isMatrix || isRules)
                     ? null
                     : Wrap(
+                        alignment: WrapAlignment.end,
                         spacing: 8,
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -240,46 +258,31 @@ class _ParkingManagementScreenState
                         ],
                       ),
               ),
-              const SizedBox(height: 14),
-              Stack(
-                children: [
-                  SmoothSwitcher(
-                    switchKey: selectedTab,
-                    child: isMatrix
-                        ? _buildBuildingPriorityMatrix(context)
-                        : isRules
-                            ? _buildParkingRulesView(context, isAdmin)
-                            : LotBlueprintCanvas(
-                                lotMeta: activeMeta,
-                                lotSpaces: lotSpaces,
-                                selectedSpaceCode: _selectedSpaceCode,
-                                awaitingTelemetry: awaitingTelemetry,
-                                topInset: 74.0,
-                                onRetryTelemetry: () {
-                                  ref
-                                      .read(sentryScenarioProvider.notifier)
-                                      .refreshRealSnapshot();
-                                },
-                                onSelectSpace: (space) {
-                                  setState(() =>
-                                      _selectedSpaceCode = space.spaceCode);
-                                  _openBayInspectorDrawer(
-                                      context, space.spaceCode);
-                                },
-                              ),
-                  ),
-                  // Floating Translucent Lot Tabs kept OUTSIDE SmoothSwitcher so keys
-                  // remain strictly unique during cross-fade transitions.
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    right: 12,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: floatingTabStrip,
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 16),
+              SmoothSwitcher(
+                switchKey: selectedTab,
+                child: isMatrix
+                    ? _buildBuildingPriorityMatrix(context)
+                    : isRules
+                        ? _buildParkingRulesView(context, isAdmin)
+                        : LotBlueprintCanvas(
+                            lotMeta: activeMeta,
+                            lotSpaces: lotSpaces,
+                            selectedSpaceCode: _selectedSpaceCode,
+                            awaitingTelemetry: awaitingTelemetry,
+                            topInset: 24.0,
+                            onRetryTelemetry: () {
+                              ref
+                                  .read(sentryScenarioProvider.notifier)
+                                  .refreshRealSnapshot();
+                            },
+                            onSelectSpace: (space) {
+                              setState(
+                                  () => _selectedSpaceCode = space.spaceCode);
+                              _openBayInspectorDrawer(
+                                  context, space.spaceCode);
+                            },
+                          ),
               ),
             ],
           ),
@@ -525,7 +528,37 @@ class _ParkingManagementScreenState
                             contentPadding: EdgeInsets.zero,
                             title: const Text('Slot Active (Allocatable)'),
                             value: space.isBayActive,
-                            onChanged: (val) {
+                            onChanged: (val) async {
+                              if (!isMock) {
+                                final res = await ref
+                                    .read(parkingRepositoryProvider)
+                                    .updateAdminSlot(
+                                      spaceId: space.spaceId,
+                                      request:
+                                          AdminParkingSlotUpdateRequest(
+                                        active: val,
+                                      ),
+                                    );
+                                if (res.ok) {
+                                  await ref
+                                      .read(sentryScenarioProvider.notifier)
+                                      .refreshRealSnapshot();
+                                  if (context.mounted) {
+                                    showSentryToast(
+                                      context,
+                                      'Slot ${space.spaceCode} ${val ? 'activated' : 'deactivated'}',
+                                    );
+                                  }
+                                } else if (context.mounted) {
+                                  showSentryToast(
+                                    context,
+                                    res.error?.message ??
+                                        'Unable to update slot status',
+                                    tone: PillTone.err,
+                                  );
+                                }
+                                return;
+                              }
                               ref
                                   .read(sentryScenarioProvider.notifier)
                                   .toggleLotB1SpaceManual(
@@ -607,11 +640,11 @@ class _ParkingManagementScreenState
     final actor = ref.watch(authControllerProvider).profile;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 76, 22, 22),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: p.subtle.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.line, width: 1.4),
+        color: p.subtle.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -734,7 +767,9 @@ class _ParkingManagementScreenState
         ],
       ),
     );
-    if (updated == null || updated.isEmpty || !mounted) return;
+    if (updated == null || updated.isEmpty || !mounted) {
+      return;
+    }
     await ref.read(desktopOpsControllerProvider.notifier).updateParkingRule(
           ruleKey: rule.ruleKey,
           valueText: updated,
@@ -745,11 +780,11 @@ class _ParkingManagementScreenState
   Widget _buildBuildingPriorityMatrix(BuildContext context) {
     final p = SentryPalette.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 76, 22, 22),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: p.subtle.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.line, width: 1.4),
+        color: p.subtle.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -831,23 +866,14 @@ class _LotTabPill extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(7),
         child: AnimatedContainer(
           duration: SentryMotion.of(context, const Duration(milliseconds: 180)),
           curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
           decoration: BoxDecoration(
             color: selected ? SentryColors.crimson : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: SentryColors.crimson.withValues(alpha: 0.35),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : null,
+            borderRadius: BorderRadius.circular(7),
           ),
           child: Text(
             label,

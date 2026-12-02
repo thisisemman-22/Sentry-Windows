@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/network/api_envelope.dart';
+import '../../../core/theme/sentry_colors.dart';
+import '../../../core/theme/sentry_theme.dart';
+import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
 
@@ -18,8 +21,9 @@ final _records =
     final response = await repo.listRfidCredentials(
         q: q.search, limit: 25, offset: q.page * 25);
     final data = response.data;
-    if (!response.ok || data == null)
+    if (!response.ok || data == null) {
       throw StateError('RFID inventory unavailable');
+    }
     return (
       total: data.total,
       vehicles: <AdminVehicleDto>[],
@@ -32,7 +36,9 @@ final _records =
       limit: 25,
       offset: q.page * 25);
   final data = response.data;
-  if (!response.ok || data == null) throw StateError('Fleet unavailable');
+  if (!response.ok || data == null) {
+    throw StateError('Fleet unavailable');
+  }
   return (
     total: data.total,
     vehicles: data.vehicles,
@@ -50,99 +56,202 @@ class LiveFleet extends ConsumerStatefulWidget {
 class _LiveFleetState extends ConsumerState<LiveFleet> {
   String query = '';
   int page = 0;
+
   Future<void> _open(String action,
       {AdminVehicleDto? vehicle, AdminRfidCredentialDto? tag}) async {
     final updated = await showDialog<bool>(
         context: context,
         builder: (_) =>
             _FleetAction(action: action, vehicle: vehicle, tag: tag));
-    if (updated == true && mounted) ref.invalidate(_records);
+    if (updated == true && mounted) {
+      ref.invalidate(_records);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
     final q = (tab: widget.tab, page: page, search: query.trim());
     final records = ref.watch(_records(q));
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SectionHeader(
-          title: [
-            'Campus vehicles',
-            'Pending vehicle requests',
-            'RFID inventory'
-          ][widget.tab],
-          trailing: widget.tab == 1
-              ? null
-              : FilledButton(
-                  onPressed: () =>
-                      _open(widget.tab == 0 ? 'Add vehicle' : 'Register tag'),
-                  child:
-                      Text(widget.tab == 0 ? 'Add vehicle' : 'Register tag'))),
-      const SizedBox(height: 12),
-      TextField(
-          decoration: const InputDecoration(
-              labelText: 'Search records', prefixIcon: Icon(Icons.search)),
-          onChanged: (v) => setState(() {
-                query = v;
-                page = 0;
-              })),
-      records.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, __) => TextButton(
-              onPressed: () => ref.invalidate(_records(q)),
-              child: const Text('Records unavailable · Retry')),
-          data: (d) => Column(children: [
-                for (final v in d.vehicles)
-                  SentryRowTile(
-                      title: v.plate ?? v.displayCode,
-                      subtitle: v.vehicleType,
+
+    return SentryCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: [
+              'Campus vehicles',
+              'Pending vehicle requests',
+              'RFID inventory',
+            ][widget.tab],
+            subtitle: [
+              'Approved vehicles eligible for gate passage.',
+              'Review incoming vehicle registrations and plate assignments.',
+              'Issue, assign, replace, or deactivate physical RFID tags.',
+            ][widget.tab],
+            trailing: widget.tab == 1
+                ? null
+                : FilledButton.icon(
+                    onPressed: () =>
+                        _open(widget.tab == 0 ? 'Add vehicle' : 'Register tag'),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: Text(
+                        widget.tab == 0 ? 'Add vehicle' : 'Register tag'),
+                  ),
+          ),
+          const SizedBox(height: 16),
+          Divider(color: p.line, height: 1),
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Search records',
+                  prefixIcon: Icon(Icons.search_rounded, size: 19),
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() {
+                  query = v;
+                  page = 0;
+                }),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          records.when(
+            loading: () => const LinearProgressIndicator(),
+            error: (_, __) => Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => ref.invalidate(_records(q)),
+                child: const Text('Records unavailable · Retry'),
+              ),
+            ),
+            data: (d) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (d.total == 0)
+                  EmptyState(
+                    icon: widget.tab == 2
+                        ? Icons.nfc_rounded
+                        : Icons.directions_car_outlined,
+                    title: 'No matching records',
+                    message:
+                        'Matching vehicles or RFID tags appear here once synced.',
+                  )
+                else ...[
+                  for (var i = 0; i < d.vehicles.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 1),
+                    SentryRowTile(
+                      leading: PlateBadge(
+                        plateText: d.vehicles[i].plate ?? d.vehicles[i].displayCode,
+                        isCompact: true,
+                      ),
+                      title: d.vehicles[i].plate ?? d.vehicles[i].displayCode,
+                      subtitle: d.vehicles[i].vehicleType,
                       badges: [
-                        Text(v.status)
+                        StatusPill(
+                          label: d.vehicles[i].status,
+                          tone: d.vehicles[i].status == 'approved'
+                              ? PillTone.ok
+                              : d.vehicles[i].status == 'rejected'
+                                  ? PillTone.err
+                                  : PillTone.warn,
+                        ),
                       ],
                       actions: [
                         _menu(
-                            widget.tab == 1
-                                ? ['Approve', 'Reject']
-                                : ['Edit vehicle', 'Deactivate vehicle'],
-                            (a) => _open(a, vehicle: v))
-                      ]),
-                for (final t in d.tags)
-                  SentryRowTile(
-                      title: t.rfidUid,
-                      subtitle: t.vehiclePlate ?? t.tagRef,
+                          widget.tab == 1
+                              ? ['Approve', 'Reject']
+                              : ['Edit vehicle', 'Deactivate vehicle'],
+                          (a) => _open(a, vehicle: d.vehicles[i]),
+                        ),
+                      ],
+                    ),
+                  ],
+                  for (var i = 0; i < d.tags.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 1),
+                    SentryRowTile(
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: p.subtle,
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: p.line),
+                        ),
+                        child: Icon(
+                          Icons.nfc_rounded,
+                          size: 18,
+                          color: d.tags[i].status == 'active'
+                              ? p.crimson
+                              : p.muted,
+                        ),
+                      ),
+                      title: d.tags[i].rfidUid,
+                      subtitle: d.tags[i].vehiclePlate ?? d.tags[i].tagRef,
                       badges: [
-                        Text(t.status)
+                        StatusPill(
+                          label: d.tags[i].status,
+                          tone: d.tags[i].status == 'active'
+                              ? PillTone.ok
+                              : d.tags[i].status == 'deactivated'
+                                  ? PillTone.err
+                                  : PillTone.neutral,
+                        ),
                       ],
                       actions: [
-                        _menu(['Assign tag', 'Replace tag', 'Deactivate tag'],
-                            (a) => _open(a, tag: t))
-                      ]),
-                if (d.total == 0)
-                  const ListTile(title: Text('No matching records')),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  Text('${d.total} records'),
-                  IconButton(
+                        _menu(
+                          ['Assign tag', 'Replace tag', 'Deactivate tag'],
+                          (a) => _open(a, tag: d.tags[i]),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${d.total} records',
+                      style: SentryTheme.mono(fontSize: 12.5, color: p.muted),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
                       tooltip: 'Previous page',
                       onPressed:
                           page == 0 ? null : () => setState(() => page--),
-                      icon: const Icon(Icons.chevron_left)),
-                  IconButton(
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    IconButton(
                       tooltip: 'Next page',
                       onPressed: (page + 1) * 25 >= d.total
                           ? null
                           : () => setState(() => page++),
-                      icon: const Icon(Icons.chevron_right))
-                ])
-              ]))
-    ]);
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _menu(List<String> actions, ValueChanged<String> select) =>
       PopupMenuButton<String>(
-          tooltip: 'Record actions',
-          onSelected: select,
-          itemBuilder: (_) => [
-                for (final a in actions) PopupMenuItem(value: a, child: Text(a))
-              ]);
+        tooltip: 'Record actions',
+        onSelected: select,
+        itemBuilder: (_) => [
+          for (final a in actions) PopupMenuItem(value: a, child: Text(a)),
+        ],
+      );
 }
 
 class _FleetAction extends ConsumerStatefulWidget {
@@ -161,7 +270,9 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
       type = widget.vehicle?.vehicleType ?? 'car';
   bool busy = false;
   Future<void> _save() async {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
     final a = widget.action, v = widget.vehicle, t = widget.tag;
     final repo = ref.read(adminVehiclesRfidRepositoryProvider);
     setState(() {
@@ -198,7 +309,9 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
         _ => await repo.deactivateRfidCredential(
             credentialId: t!.credentialId, reason: reason.trim())
       };
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       if (response.ok) {
         Navigator.pop(context, true);
         return;
@@ -206,9 +319,13 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
       setState(
           () => error = response.error?.message ?? 'Unable to save changes');
     } catch (e) {
-      if (mounted) setState(() => error = 'Unable to save changes');
+      if (mounted) {
+        setState(() => error = 'Unable to save changes');
+      }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+      }
     }
   }
 
@@ -241,7 +358,9 @@ class _FleetActionState extends ConsumerState<_FleetAction> {
                 Autocomplete<AdminUserDto>(
                     displayStringForOption: (u) => u.fullName,
                     optionsBuilder: (value) async {
-                      if (value.text.trim().isEmpty) return [];
+                      if (value.text.trim().isEmpty) {
+                        return [];
+                      }
                       final res = await ref
                           .read(adminUsersRepositoryProvider)
                           .listUsers(q: value.text.trim(), limit: 15);

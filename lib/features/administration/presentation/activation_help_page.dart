@@ -224,20 +224,62 @@ class _ActivationHelpPageState extends ConsumerState<ActivationHelpPage> {
     });
   }
 
+  void _openRecoveryGuide(BuildContext context) {
+    showDetailsSheet<void>(
+      context,
+      title: 'Administrator Recovery Matrix',
+      subtitle:
+          'When to reissue an OTP versus reclaim an expired registration.',
+      builder: (ctx) => const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _RecoveryMatrixRow(
+            situation: 'Pending activation — expired or missed 6-digit OTP',
+            endpoint: 'Reissue OTP activation code',
+            rule:
+                'Valid while pending_activation and before registration expiry. Replaces earlier OTP code (60s cooldown between reissues).',
+          ),
+          _RecoveryMatrixRow(
+            situation: 'Pending registration passed expires_at before verification',
+            endpoint: 'Expired reclaim flow (Account registration tab)',
+            rule:
+                'Reissue returns 409 REISSUE_NOT_ALLOWED; submit an explicit reclaim request instead.',
+          ),
+          _RecoveryMatrixRow(
+            situation: 'OTP verified, setup_grant lost before password set',
+            endpoint: 'Recover password setup',
+            rule:
+                'Revokes the unconsumed setup grant and sends a fresh 6-digit OTP code. Fails with 409 if account is already active.',
+          ),
+          _RecoveryMatrixRow(
+            situation: 'Active user forgot password later',
+            endpoint: 'Self-service password reset',
+            rule:
+                'Security Guards use "Forgot password?" on the sign-in screen. Students, Faculty, and Staff must use the SENTRY Mobile Application.',
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final blocked = _retryAfterRemaining > 0;
     return SentryCard(
-      padding: const EdgeInsets.all(26),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader(
+          SectionHeader(
             title: 'Activation help & OTP recovery',
             subtitle:
                 'Reissue an expired OTP code or recover a lost password-setup grant using the receipt registration_id UUID.',
-            hint:
-                'Calls /otp/reissue or /password-setup/recover after explicit confirmation.',
+            trailing: OutlinedButton.icon(
+              key: const Key('activation_recovery_guide_btn'),
+              onPressed: () => _openRecoveryGuide(context),
+              icon: const Icon(Icons.menu_book_outlined, size: 17),
+              label: const Text('Recovery guide'),
+            ),
           ),
           const SizedBox(height: 18),
           if (_errorMessage != null) ...[
@@ -287,64 +329,38 @@ class _ActivationHelpPageState extends ConsumerState<ActivationHelpPage> {
               errorText: _fieldError,
             ),
           ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              FilledButton.icon(
-                key: const Key('reissue_activation_button'),
-                onPressed: (_submitting || blocked) ? null : _runReissue,
-                icon: const Icon(Icons.mark_email_unread_outlined, size: 18),
-                label: Text(
-                  blocked
-                      ? 'Wait ${_retryAfterRemaining}s'
-                      : (_submitting
-                          ? 'Working…'
-                          : 'Reissue OTP activation code'),
+          const SizedBox(height: 18),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('recover_password_setup_button'),
+                  onPressed: (_submitting || blocked) ? null : _runRecovery,
+                  icon: const Icon(Icons.lock_reset_rounded, size: 18),
+                  label: Text(
+                    blocked
+                        ? 'Wait ${_retryAfterRemaining}s'
+                        : 'Recover password setup',
+                  ),
                 ),
-              ),
-              OutlinedButton.icon(
-                key: const Key('recover_password_setup_button'),
-                onPressed: (_submitting || blocked) ? null : _runRecovery,
-                icon: const Icon(Icons.lock_reset_rounded, size: 18),
-                label: Text(
-                  blocked
-                      ? 'Wait ${_retryAfterRemaining}s'
-                      : 'Recover password setup',
+                FilledButton.icon(
+                  key: const Key('reissue_activation_button'),
+                  onPressed: (_submitting || blocked) ? null : _runReissue,
+                  icon: const Icon(Icons.mark_email_unread_outlined, size: 18),
+                  label: Text(
+                    blocked
+                        ? 'Wait ${_retryAfterRemaining}s'
+                        : (_submitting
+                            ? 'Working…'
+                            : 'Reissue OTP activation code'),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          Text(
-            'Administrator Recovery Matrix',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          const SizedBox(height: 10),
-          const _RecoveryMatrixRow(
-            situation: 'Pending activation — expired or missed 6-digit OTP',
-            endpoint: 'Reissue OTP activation code',
-            rule:
-                'Valid while pending_activation and before registration expiry. Replaces earlier OTP code (60s cooldown between reissues).',
-          ),
-          const _RecoveryMatrixRow(
-            situation: 'Pending registration passed expires_at before verification',
-            endpoint: 'Expired reclaim flow (Account registration tab)',
-            rule:
-                'Reissue returns 409 REISSUE_NOT_ALLOWED; submit an explicit reclaim request instead.',
-          ),
-          const _RecoveryMatrixRow(
-            situation: 'OTP verified, setup_grant lost before password set',
-            endpoint: 'Recover password setup',
-            rule:
-                'Revokes the unconsumed setup grant and sends a fresh 6-digit OTP code. Fails with 409 if account is already active.',
-          ),
-          const _RecoveryMatrixRow(
-            situation: 'Active user forgot password later',
-            endpoint: 'Self-service password reset',
-            rule:
-                'Security Guards use "Forgot password?" on the sign-in screen. Students, Faculty, and Staff must use the SENTRY Mobile Application.',
+              ],
+            ),
           ),
         ],
       ),

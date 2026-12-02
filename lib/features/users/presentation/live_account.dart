@@ -30,23 +30,27 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
       final result = widget.guest
           ? await ref.read(adminGuestsRepositoryProvider).getGuest(widget.id)
           : await ref.read(adminUsersRepositoryProvider).getUser(widget.id);
-      if (mounted)
+      if (mounted) {
         setState(() {
           account = result.data;
           message = result.error?.message;
           busy = false;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           message = 'Account unavailable';
           busy = false;
         });
+      }
     }
   }
 
   Future<void> action(String label) async {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
     String input = label == 'Edit name' ? account!.fullName : '';
     final accepted = await showDialog<bool>(
         context: context,
@@ -96,20 +100,25 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
             ? await guests.suspendGuest(userId: widget.id, reason: input)
             : await users.suspendUser(userId: widget.id, reason: input)
       };
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       if (result.ok) {
         widget.changed();
         await load();
-        if (mounted)
+        if (mounted) {
           setState(() => message = label == 'Reset password'
               ? 'Password reset request recorded'
               : 'Account updated');
+        }
       } else {
         setState(() =>
             message = result.error?.message ?? 'Unable to update account');
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+      }
     }
   }
 
