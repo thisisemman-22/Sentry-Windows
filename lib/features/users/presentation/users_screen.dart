@@ -870,31 +870,48 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 Text('No registered vehicles.',
                     style: Theme.of(context).textTheme.bodySmall)
               else
-                for (final v in freshUser.vehicles)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        PlateBadge(
+                Builder(builder: (context) {
+                  final plateWidth = PlateBadge.measureUniformWidth(
+                    context,
+                    freshUser.vehicles.map((v) => (
                           plateText: v.plateNumberDisplay,
                           rfidUid: v.rfidUid,
-                          isCompact: true,
-                          fixedWidth: 130,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '${v.vehicleCode} · ${v.vehicleType}',
-                            style: Theme.of(context).textTheme.bodyMedium,
+                        )),
+                    isCompact: true,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final v in freshUser.vehicles)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              PlateBadge(
+                                plateText: v.plateNumberDisplay,
+                                rfidUid: v.rfidUid,
+                                isCompact: true,
+                                fixedWidth: plateWidth > 0 ? plateWidth : null,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  '${v.vehicleCode} · ${v.vehicleType}',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ),
+                              StatusPill(
+                                label: v.approvalStatus,
+                                tone: v.isGateEligible
+                                    ? PillTone.ok
+                                    : PillTone.warn,
+                              ),
+                            ],
                           ),
                         ),
-                        StatusPill(
-                          label: v.approvalStatus,
-                          tone: v.isGateEligible ? PillTone.ok : PillTone.warn,
-                        ),
-                      ],
-                    ),
-                  ),
+                    ],
+                  );
+                }),
               const SizedBox(height: 16),
               const SectionHeader(title: 'RFID Tags & Face Enrollment'),
               const SizedBox(height: 8),

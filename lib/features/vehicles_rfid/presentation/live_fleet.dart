@@ -216,103 +216,125 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
                     message:
                         'Matching vehicles or RFID tags appear here once synced.',
                   )
-                else ...[
-                  for (var i = 0; i < d.vehicles.length; i++) ...[
-                    if (i > 0) Divider(color: p.line, height: 1),
-                    Builder(builder: (context) {
-                      final v = d.vehicles[i];
-                      final details = [
-                        v.vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car',
-                        if (v.make != null && v.make!.trim().isNotEmpty)
-                          v.make!.trim(),
-                        if (v.model != null && v.model!.trim().isNotEmpty)
-                          v.model!.trim(),
-                        if (v.color != null && v.color!.trim().isNotEmpty)
-                          v.color!.trim(),
-                      ].join(' · ');
-                      return SentryRowTile(
-                        leading: PlateBadge(
-                          plateText: v.plate,
-                          rfidUid: v.plate == null ? v.displayCode : null,
-                          isCompact: true,
-                          fixedWidth: 130,
-                        ),
-                        title: (v.ownerName != null &&
-                                v.ownerName!.trim().isNotEmpty)
-                            ? v.ownerName!
-                            : v.displayCode,
-                        subtitle: details,
-                        badges: [
-                          StatusPill(
-                            label: v.status,
-                            tone: v.status == 'approved'
-                                ? PillTone.ok
-                                : v.status == 'rejected'
-                                    ? PillTone.err
-                                    : PillTone.warn,
+                else
+                  Builder(builder: (context) {
+                    final plateWidth = PlateBadge.measureUniformWidth(
+                      context,
+                      [
+                        for (final v in d.vehicles)
+                          (
+                            plateText: v.plate,
+                            rfidUid: v.plate == null ? v.displayCode : null,
                           ),
+                        for (final t in d.tags)
+                          (plateText: t.vehiclePlate, rfidUid: t.rfidUid),
+                      ],
+                      isCompact: true,
+                    );
+                    final fixedW = plateWidth > 0 ? plateWidth : null;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < d.vehicles.length; i++) ...[
+                          if (i > 0) Divider(color: p.line, height: 1),
+                          Builder(builder: (context) {
+                            final v = d.vehicles[i];
+                            final details = [
+                              v.vehicleType == 'motorcycle'
+                                  ? 'Motorcycle'
+                                  : 'Car',
+                              if (v.make != null && v.make!.trim().isNotEmpty)
+                                v.make!.trim(),
+                              if (v.model != null && v.model!.trim().isNotEmpty)
+                                v.model!.trim(),
+                              if (v.color != null && v.color!.trim().isNotEmpty)
+                                v.color!.trim(),
+                            ].join(' · ');
+                            return SentryRowTile(
+                              leading: PlateBadge(
+                                plateText: v.plate,
+                                rfidUid:
+                                    v.plate == null ? v.displayCode : null,
+                                isCompact: true,
+                                fixedWidth: fixedW,
+                              ),
+                              title: (v.ownerName != null &&
+                                      v.ownerName!.trim().isNotEmpty)
+                                  ? v.ownerName!
+                                  : v.displayCode,
+                              subtitle: details,
+                              badges: [
+                                StatusPill(
+                                  label: v.status,
+                                  tone: v.status == 'approved'
+                                      ? PillTone.ok
+                                      : v.status == 'rejected'
+                                          ? PillTone.err
+                                          : PillTone.warn,
+                                ),
+                              ],
+                              actions: [
+                                _menu(
+                                  widget.tab == 1
+                                      ? ['Approve', 'Reject']
+                                      : [
+                                          'Edit vehicle',
+                                          'Transfer vehicle',
+                                          'Deactivate vehicle',
+                                        ],
+                                  (a) => _open(a, vehicle: v),
+                                ),
+                              ],
+                            );
+                          }),
                         ],
-                        actions: [
-                          _menu(
-                            widget.tab == 1
-                                ? ['Approve', 'Reject']
-                                : [
-                                    'Edit vehicle',
-                                    'Transfer vehicle',
-                                    'Deactivate vehicle',
+                        for (var i = 0; i < d.tags.length; i++) ...[
+                          if (i > 0) Divider(color: p.line, height: 1),
+                          Builder(builder: (context) {
+                            final t = d.tags[i];
+                            final tagTitle = (t.holderName != null &&
+                                    t.holderName!.trim().isNotEmpty)
+                                ? t.holderName!
+                                : (t.universityId ?? t.rfidUid);
+                            final tagSubtitle = [
+                              t.rfidUid,
+                              if (t.vehicleDisplayCode != null &&
+                                  t.vehicleDisplayCode!.trim().isNotEmpty)
+                                t.vehicleDisplayCode!,
+                              if (t.tagRef != null &&
+                                  t.tagRef!.trim().isNotEmpty)
+                                t.tagRef!,
+                            ].join(' · ');
+                            return SentryRowTile(
+                              leading: PlateBadge(
+                                plateText: t.vehiclePlate,
+                                rfidUid: t.rfidUid,
+                                isCompact: true,
+                                fixedWidth: fixedW,
+                              ),
+                              title: tagTitle,
+                              subtitle: tagSubtitle,
+                              badges: [
+                                StatusPill(
+                                  label: t.status,
+                                  tone: t.status == 'active'
+                                      ? PillTone.ok
+                                      : t.status == 'deactivated'
+                                          ? PillTone.err
+                                          : PillTone.neutral,
+                                ),
+                              ],
+                              actions: [
+                                _menu(
+                                  [
+                                    'Assign tag',
+                                    'Link vehicle',
+                                    if (t.status != 'active') 'Activate tag',
+                                    'Replace tag',
+                                    'Deactivate tag',
+                                    'Tag activity',
                                   ],
-                            (a) => _open(a, vehicle: v),
-                          ),
-                        ],
-                      );
-                    }),
-                  ],
-                  for (var i = 0; i < d.tags.length; i++) ...[
-                    if (i > 0) Divider(color: p.line, height: 1),
-                    Builder(builder: (context) {
-                      final t = d.tags[i];
-                      final tagTitle = (t.holderName != null &&
-                              t.holderName!.trim().isNotEmpty)
-                          ? t.holderName!
-                          : (t.universityId ?? t.rfidUid);
-                      final tagSubtitle = [
-                        t.rfidUid,
-                        if (t.vehicleDisplayCode != null &&
-                            t.vehicleDisplayCode!.trim().isNotEmpty)
-                          t.vehicleDisplayCode!,
-                        if (t.tagRef != null && t.tagRef!.trim().isNotEmpty)
-                          t.tagRef!,
-                      ].join(' · ');
-                      return SentryRowTile(
-                        leading: PlateBadge(
-                          plateText: t.vehiclePlate,
-                          rfidUid: t.rfidUid,
-                          isCompact: true,
-                          fixedWidth: 130,
-                        ),
-                        title: tagTitle,
-                        subtitle: tagSubtitle,
-                        badges: [
-                          StatusPill(
-                            label: t.status,
-                            tone: t.status == 'active'
-                                ? PillTone.ok
-                                : t.status == 'deactivated'
-                                    ? PillTone.err
-                                    : PillTone.neutral,
-                          ),
-                        ],
-                        actions: [
-                          _menu(
-                            [
-                              'Assign tag',
-                              'Link vehicle',
-                              if (t.status != 'active') 'Activate tag',
-                              'Replace tag',
-                              'Deactivate tag',
-                              'Tag activity',
-                            ],
-                            (a) {
+                                  (a) {
                               if (a == 'Activate tag') {
                                 _activateTag(t);
                               } else if (a == 'Tag activity') {
@@ -327,6 +349,8 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
                     }),
                   ],
                 ],
+              );
+            }),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,

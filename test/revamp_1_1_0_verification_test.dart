@@ -377,8 +377,19 @@ void main() {
       await settle();
       expect(find.byKey(const Key('parking_tab_B1')), findsOneWidget);
 
-      // Single-accordion sidebar collapses previous submenus when switching tabs
+      // Hovering a main sidebar tab must NOT auto-expand its submenu without a click
       await tester.ensureVisible(find.byKey(const Key('nav_tab_users')));
+      final hoverMouse =
+          await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(hoverMouse.removePointer);
+      await hoverMouse.addPointer(location: Offset.zero);
+      await hoverMouse.moveTo(
+        tester.getCenter(find.byKey(const Key('nav_tab_users'))),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('users_subtab_0')), findsNothing);
+
+      // Single-accordion sidebar collapses previous submenus when switching tabs via click
       await tester.tap(find.byKey(const Key('nav_tab_users')));
       await settle();
       expect(find.byKey(const Key('users_subtab_0')), findsOneWidget);
@@ -418,38 +429,96 @@ void main() {
       expect(find.byKey(const Key('monitoring_subtab_4')), findsNothing);
     });
 
-    testWidgets('Fixed-width PlateBadge keeps NJM3470 and 797OPW columns aligned',
+    testWidgets(
+        'Dynamic PlateBadge uniform width tightens to page content and scales for longer plates',
         (tester) async {
+      late double shortPageWidth;
       await tester.pumpWidget(
-        const MaterialApp(
+        MaterialApp(
           home: Scaffold(
-            body: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PlateBadge(
-                  key: Key('plate_long'),
-                  plateText: 'NJM3470',
-                  isCompact: true,
-                  fixedWidth: 130,
-                ),
-                PlateBadge(
-                  key: Key('plate_short'),
-                  plateText: '797OPW',
-                  isCompact: true,
-                  fixedWidth: 130,
-                ),
-              ],
-            ),
+            body: Builder(builder: (context) {
+              shortPageWidth = PlateBadge.measureUniformWidth(
+                context,
+                const [
+                  (plateText: 'NJM3470', rfidUid: null),
+                  (plateText: '797OPW', rfidUid: null),
+                ],
+                isCompact: true,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PlateBadge(
+                    key: const Key('plate_long'),
+                    plateText: 'NJM3470',
+                    isCompact: true,
+                    fixedWidth: shortPageWidth,
+                  ),
+                  PlateBadge(
+                    key: const Key('plate_short'),
+                    plateText: '797OPW',
+                    isCompact: true,
+                    fixedWidth: shortPageWidth,
+                  ),
+                ],
+              );
+            }),
           ),
         ),
       );
+      expect(shortPageWidth, lessThan(130.0));
       expect(
         tester.getSize(find.byKey(const Key('plate_long'))).width,
-        equals(130.0),
+        equals(shortPageWidth),
       );
       expect(
         tester.getSize(find.byKey(const Key('plate_short'))).width,
-        equals(130.0),
+        equals(shortPageWidth),
+      );
+
+      late double expandedPageWidth;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(builder: (context) {
+              expandedPageWidth = PlateBadge.measureUniformWidth(
+                context,
+                const [
+                  (plateText: 'NJM3470', rfidUid: null),
+                  (plateText: '797OPW', rfidUid: null),
+                  (plateText: 'ABC-123456', rfidUid: null),
+                ],
+                isCompact: true,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PlateBadge(
+                    key: const Key('plate_expanded_long'),
+                    plateText: 'ABC-123456',
+                    isCompact: true,
+                    fixedWidth: expandedPageWidth,
+                  ),
+                  PlateBadge(
+                    key: const Key('plate_expanded_short'),
+                    plateText: '797OPW',
+                    isCompact: true,
+                    fixedWidth: expandedPageWidth,
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
+      );
+      expect(expandedPageWidth, greaterThan(shortPageWidth));
+      expect(
+        tester.getSize(find.byKey(const Key('plate_expanded_long'))).width,
+        equals(expandedPageWidth),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('plate_expanded_short'))).width,
+        equals(expandedPageWidth),
       );
     });
   });

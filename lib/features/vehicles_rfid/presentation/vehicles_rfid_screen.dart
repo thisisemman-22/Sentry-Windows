@@ -148,110 +148,129 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               message:
                   'Approved campus vehicles appear here once synced with FastAPI.',
             )
-          else ...[
-            for (var i = 0; i < pageItems.length; i++) ...[
-              if (i > 0) Divider(color: p.line, height: 1),
-              SentryRowTile(
-                leading: PlateBadge(
-                  plateText: pageItems[i].v.plateNumberDisplay,
-                  rfidUid: pageItems[i].v.plateNumberDisplay == null
-                      ? pageItems[i].v.rfidUid
-                      : null,
-                  isCompact: true,
-                  fixedWidth: 130,
-                ),
-                title: pageItems[i].owner.fullName,
-                subtitle: pageItems[i].v.vehicleType == 'motorcycle'
-                    ? 'Motorcycle'
-                    : 'Car',
-                badges: [
-                  StatusPill(
-                    label: pageItems[i].v.isGateEligible
-                        ? 'Gate Eligible'
-                        : pageItems[i].v.approvalStatus,
-                    tone: pageItems[i].v.isGateEligible
-                        ? PillTone.ok
-                        : PillTone.warn,
-                  ),
-                ],
-                onTap: () => showDetailsSheet<void>(
-                  context,
-                  frosted: true,
-                  title:
-                      '${pageItems[i].v.vehicleCode} · ${pageItems[i].owner.fullName}',
-                  subtitle:
-                      'Registered ${pageItems[i].v.vehicleType} credentials',
-                  actionsBuilder: (ctx) => [
-                    OutlinedButton(
-                      key: Key('edit_vehicle_${pageItems[i].v.vehicleCode}'),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _openEditVehicleDialog(
-                          actor,
-                          pageItems[i].owner,
-                          pageItems[i].v,
-                        );
-                      },
-                      child: const Text('Edit'),
-                    ),
-                    OutlinedButton(
-                      key: Key('remove_vehicle_${pageItems[i].v.vehicleCode}'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: SentryColors.crimson,
+          else
+            Builder(builder: (context) {
+              final plateWidth = PlateBadge.measureUniformWidth(
+                context,
+                pageItems.map((item) => (
+                      plateText: item.v.plateNumberDisplay,
+                      rfidUid: item.v.plateNumberDisplay == null
+                          ? item.v.rfidUid
+                          : null,
+                    )),
+                isCompact: true,
+              );
+              final fixedW = plateWidth > 0 ? plateWidth : null;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < pageItems.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 1),
+                    SentryRowTile(
+                      leading: PlateBadge(
+                        plateText: pageItems[i].v.plateNumberDisplay,
+                        rfidUid: pageItems[i].v.plateNumberDisplay == null
+                            ? pageItems[i].v.rfidUid
+                            : null,
+                        isCompact: true,
+                        fixedWidth: fixedW,
                       ),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        ref
-                            .read(sentryScenarioProvider.notifier)
-                            .editOrRemoveParticipantVehicle(
-                              actor: actor,
-                              userCode: pageItems[i].owner.userCode,
-                              vehicleCode: pageItems[i].v.vehicleCode,
-                              remove: true,
-                            );
-                      },
-                      child: const Text('Remove'),
+                      title: pageItems[i].owner.fullName,
+                      subtitle: pageItems[i].v.vehicleType == 'motorcycle'
+                          ? 'Motorcycle'
+                          : 'Car',
+                      badges: [
+                        StatusPill(
+                          label: pageItems[i].v.isGateEligible
+                              ? 'Gate Eligible'
+                              : pageItems[i].v.approvalStatus,
+                          tone: pageItems[i].v.isGateEligible
+                              ? PillTone.ok
+                              : PillTone.warn,
+                        ),
+                      ],
+                      onTap: () => showDetailsSheet<void>(
+                        context,
+                        frosted: true,
+                        title:
+                            '${pageItems[i].v.vehicleCode} · ${pageItems[i].owner.fullName}',
+                        subtitle:
+                            'Registered ${pageItems[i].v.vehicleType} credentials',
+                        actionsBuilder: (ctx) => [
+                          OutlinedButton(
+                            key: Key(
+                                'edit_vehicle_${pageItems[i].v.vehicleCode}'),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _openEditVehicleDialog(
+                                actor,
+                                pageItems[i].owner,
+                                pageItems[i].v,
+                              );
+                            },
+                            child: const Text('Edit'),
+                          ),
+                          OutlinedButton(
+                            key: Key(
+                                'remove_vehicle_${pageItems[i].v.vehicleCode}'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: SentryColors.crimson,
+                            ),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              ref
+                                  .read(sentryScenarioProvider.notifier)
+                                  .editOrRemoveParticipantVehicle(
+                                    actor: actor,
+                                    userCode: pageItems[i].owner.userCode,
+                                    vehicleCode: pageItems[i].v.vehicleCode,
+                                    remove: true,
+                                  );
+                            },
+                            child: const Text('Remove'),
+                          ),
+                        ],
+                        builder: (ctx) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            KeyValueRow(
+                                label: 'Owner',
+                                value:
+                                    '${pageItems[i].owner.fullName} (${pageItems[i].owner.userCode})'),
+                            KeyValueRow(
+                                label: 'Plate',
+                                value: pageItems[i].v.plateNumberDisplay ?? '—',
+                                mono: true),
+                            KeyValueRow(
+                                label: 'RFID UID',
+                                value: pageItems[i].v.rfidUid ?? '—',
+                                mono: true),
+                            KeyValueRow(
+                                label: 'Approval',
+                                value: pageItems[i].v.approvalStatus,
+                                mono: true),
+                            KeyValueRow(
+                                label: 'Authorization',
+                                value: pageItems[i].v.authorizationStatus,
+                                mono: true),
+                            KeyValueRow(
+                                label: 'Vehicle ID',
+                                value: pageItems[i].v.vehicleId,
+                                mono: true),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
-                  builder: (ctx) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      KeyValueRow(
-                          label: 'Owner',
-                          value:
-                              '${pageItems[i].owner.fullName} (${pageItems[i].owner.userCode})'),
-                      KeyValueRow(
-                          label: 'Plate',
-                          value: pageItems[i].v.plateNumberDisplay ?? '—',
-                          mono: true),
-                      KeyValueRow(
-                          label: 'RFID UID',
-                          value: pageItems[i].v.rfidUid ?? '—',
-                          mono: true),
-                      KeyValueRow(
-                          label: 'Approval',
-                          value: pageItems[i].v.approvalStatus,
-                          mono: true),
-                      KeyValueRow(
-                          label: 'Authorization',
-                          value: pageItems[i].v.authorizationStatus,
-                          mono: true),
-                      KeyValueRow(
-                          label: 'Vehicle ID',
-                          value: pageItems[i].v.vehicleId,
-                          mono: true),
-                    ],
+                  _buildPaginationFooter(
+                    p,
+                    total: total,
+                    page: safePage,
+                    onPageChanged: (next) => setState(() => _vehPage = next),
                   ),
-                ),
-              ),
-            ],
-            _buildPaginationFooter(
-              p,
-              total: total,
-              page: safePage,
-              onPageChanged: (next) => setState(() => _vehPage = next),
-            ),
-          ],
+                ],
+              );
+            }),
         ],
       ),
     );
@@ -310,67 +329,82 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               title: 'No vehicle requests',
               message: 'No user vehicle submissions match this filter.',
             )
-          else ...[
-            for (var i = 0; i < pageRequests.length; i++) ...[
-              if (i > 0) Divider(color: p.line, height: 1),
-              SentryRowTile(
-                leading: PlateBadge(
-                  plateText: pageRequests[i].plateNumber,
-                  rfidUid: pageRequests[i].rfidUid,
-                  isCompact: true,
-                  fixedWidth: 130,
-                ),
-                title: pageRequests[i].userFullName,
-                subtitle: pageRequests[i].rejectionReason != null
-                    ? 'Reason: ${pageRequests[i].rejectionReason}'
-                    : '${pageRequests[i].vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car'} · ${pageRequests[i].userRole}',
-                badges: [
-                  StatusPill(
-                    label: pageRequests[i].status,
-                    tone: pageRequests[i].status == 'approved'
-                        ? PillTone.ok
-                        : pageRequests[i].status == 'rejected'
-                            ? PillTone.err
-                            : PillTone.warn,
-                  ),
-                ],
-                actions: [
-                  if (pageRequests[i].status == 'pending') ...[
-                    FilledButton(
-                      key: Key(
-                          'approve_vehicle_req_${pageRequests[i].requestId}'),
-                      onPressed: () {
-                        ref
-                            .read(desktopOpsControllerProvider.notifier)
-                            .reviewVehicleRequest(
-                              requestId: pageRequests[i].requestId,
-                              approve: true,
-                              actor: actor,
-                            );
-                      },
-                      child: const Text('Approve'),
-                    ),
-                    OutlinedButton(
-                      key:
-                          Key('reject_vehicle_req_${pageRequests[i].requestId}'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: SentryColors.crimson,
+          else
+            Builder(builder: (context) {
+              final plateWidth = PlateBadge.measureUniformWidth(
+                context,
+                pageRequests.map((r) => (
+                      plateText: r.plateNumber,
+                      rfidUid: r.rfidUid,
+                    )),
+                isCompact: true,
+              );
+              final fixedW = plateWidth > 0 ? plateWidth : null;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < pageRequests.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 1),
+                    SentryRowTile(
+                      leading: PlateBadge(
+                        plateText: pageRequests[i].plateNumber,
+                        rfidUid: pageRequests[i].rfidUid,
+                        isCompact: true,
+                        fixedWidth: fixedW,
                       ),
-                      onPressed: () =>
-                          _openRejectRequestDialog(actor, pageRequests[i]),
-                      child: const Text('Reject'),
+                      title: pageRequests[i].userFullName,
+                      subtitle: pageRequests[i].rejectionReason != null
+                          ? 'Reason: ${pageRequests[i].rejectionReason}'
+                          : '${pageRequests[i].vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car'} · ${pageRequests[i].userRole}',
+                      badges: [
+                        StatusPill(
+                          label: pageRequests[i].status,
+                          tone: pageRequests[i].status == 'approved'
+                              ? PillTone.ok
+                              : pageRequests[i].status == 'rejected'
+                                  ? PillTone.err
+                                  : PillTone.warn,
+                        ),
+                      ],
+                      actions: [
+                        if (pageRequests[i].status == 'pending') ...[
+                          FilledButton(
+                            key: Key(
+                                'approve_vehicle_req_${pageRequests[i].requestId}'),
+                            onPressed: () {
+                              ref
+                                  .read(desktopOpsControllerProvider.notifier)
+                                  .reviewVehicleRequest(
+                                    requestId: pageRequests[i].requestId,
+                                    approve: true,
+                                    actor: actor,
+                                  );
+                            },
+                            child: const Text('Approve'),
+                          ),
+                          OutlinedButton(
+                            key: Key(
+                                'reject_vehicle_req_${pageRequests[i].requestId}'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: SentryColors.crimson,
+                            ),
+                            onPressed: () =>
+                                _openRejectRequestDialog(actor, pageRequests[i]),
+                            child: const Text('Reject'),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
+                  _buildPaginationFooter(
+                    p,
+                    total: total,
+                    page: safePage,
+                    onPageChanged: (next) => setState(() => _reqPage = next),
+                  ),
                 ],
-              ),
-            ],
-            _buildPaginationFooter(
-              p,
-              total: total,
-              page: safePage,
-              onPageChanged: (next) => setState(() => _reqPage = next),
-            ),
-          ],
+              );
+            }),
         ],
       ),
     );
@@ -408,15 +442,25 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               title: 'No RFID tags loaded',
               message: 'Registered RFID tags appear here once loaded.',
             )
-          else ...[
-            for (var i = 0; i < pageTags.length; i++) ...[
-              if (i > 0) Divider(color: p.line, height: 1),
-              SentryRowTile(
-                leading: PlateBadge(
-                  rfidUid: pageTags[i].rfidUid,
-                  isCompact: true,
-                  fixedWidth: 130,
-                ),
+          else
+            Builder(builder: (context) {
+              final plateWidth = PlateBadge.measureUniformWidth(
+                context,
+                pageTags.map((t) => (plateText: null, rfidUid: t.rfidUid)),
+                isCompact: true,
+              );
+              final fixedW = plateWidth > 0 ? plateWidth : null;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < pageTags.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 1),
+                    SentryRowTile(
+                      leading: PlateBadge(
+                        rfidUid: pageTags[i].rfidUid,
+                        isCompact: true,
+                        fixedWidth: fixedW,
+                      ),
                 title: pageTags[i].rfidUid,
                 subtitle: pageTags[i].assignedUserCode != null
                     ? 'Assigned to ${pageTags[i].assignedUserCode} · ${pageTags[i].assignedVehicleCode ?? '—'}'
@@ -461,7 +505,9 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               page: safePage,
               onPageChanged: (next) => setState(() => _rfidPage = next),
             ),
-          ],
+                ],
+              );
+            }),
         ],
       ),
     );

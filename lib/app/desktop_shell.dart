@@ -259,8 +259,6 @@ class _Sidebar extends ConsumerStatefulWidget {
 
 class _SidebarState extends ConsumerState<_Sidebar> {
   DesktopNavTab? _expandedTab;
-  DesktopNavTab? _hoveredTab;
-  Timer? _hoverTimer;
 
   @override
   void initState() {
@@ -272,16 +270,8 @@ class _SidebarState extends ConsumerState<_Sidebar> {
   void didUpdateWidget(covariant _Sidebar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.activeTab != widget.activeTab) {
-      _hoverTimer?.cancel();
-      _hoveredTab = null;
       _expandedTab = widget.activeTab;
     }
-  }
-
-  @override
-  void dispose() {
-    _hoverTimer?.cancel();
-    super.dispose();
   }
 
   static bool _hasSubmenu(DesktopNavTab tab, UserRole role) {
@@ -344,16 +334,12 @@ class _SidebarState extends ConsumerState<_Sidebar> {
         ? SentryColors.crimson.withValues(alpha: 0.30)
         : const Color(0xFF430510);
 
-    final effectiveExpanded = _hoveredTab ?? _expandedTab;
-
     void selectSubItem({
       required DesktopNavTab parent,
       required VoidCallback applyState,
     }) {
-      _hoverTimer?.cancel();
       applyState();
       setState(() {
-        _hoveredTab = null;
         _expandedTab = parent;
       });
       widget.onSelect(parent);
@@ -544,147 +530,119 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                 ),
               ),
 
-              // Navigation with fluid single-accordion collapse & hover-to-peek
+              // Navigation with click-to-expand single-accordion collapse
               Expanded(
                 child: FocusTraversalGroup(
-                  child: MouseRegion(
-                    onExit: (_) {
-                      _hoverTimer?.cancel();
-                      if (_hoveredTab != null && mounted) {
-                        setState(() => _hoveredTab = null);
-                      }
-                    },
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var i = 0; i < visibleTabs.length; i++) ...[
-                            if (i > 0) const SizedBox(height: 2),
-                            Builder(builder: (context) {
-                              final tab = visibleTabs[i];
-                              final hasSub = _hasSubmenu(tab, profile.role);
-                              final expanded = hasSub &&
-                                  !collapsed &&
-                                  effectiveExpanded == tab;
-                              final subWidgets =
-                                  hasSub ? buildSubmenuItems(tab) : const <Widget>[];
-                              return MouseRegion(
-                                onEnter: (_) {
-                                  if (collapsed || !hasSub) return;
-                                  _hoverTimer?.cancel();
-                                  if (effectiveExpanded == tab) return;
-                                  _hoverTimer = Timer(
-                                    const Duration(milliseconds: 150),
-                                    () {
-                                      if (mounted) {
-                                        setState(() => _hoveredTab = tab);
-                                      }
-                                    },
-                                  );
-                                },
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    _NavItem(
-                                      key: Key('nav_tab_${tab.name}'),
-                                      tab: tab,
-                                      shortcutNumber: i + 1,
-                                      selected: tab == activeTab,
-                                      collapsed: collapsed,
-                                      locked: false,
-                                      hasSubmenu: hasSub,
-                                      submenuExpanded: expanded,
-                                      badge: switch (tab) {
-                                        DesktopNavTab.monitoring =>
-                                          kpis.activeHoldsAwaitingPassageCount +
-                                              kpis.pendingGuardReviewsCount,
-                                        DesktopNavTab.guardReviewQueue =>
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < visibleTabs.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 2),
+                          Builder(builder: (context) {
+                            final tab = visibleTabs[i];
+                            final hasSub = _hasSubmenu(tab, profile.role);
+                            final expanded =
+                                hasSub && !collapsed && _expandedTab == tab;
+                            final subWidgets = hasSub
+                                ? buildSubmenuItems(tab)
+                                : const <Widget>[];
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _NavItem(
+                                  key: Key('nav_tab_${tab.name}'),
+                                  tab: tab,
+                                  shortcutNumber: i + 1,
+                                  selected: tab == activeTab,
+                                  collapsed: collapsed,
+                                  locked: false,
+                                  hasSubmenu: hasSub,
+                                  submenuExpanded: expanded,
+                                  badge: switch (tab) {
+                                    DesktopNavTab.monitoring =>
+                                      kpis.activeHoldsAwaitingPassageCount +
                                           kpis.pendingGuardReviewsCount,
-                                        DesktopNavTab.guardOverdueGuests =>
-                                          overdueGuestCount,
-                                        _ => 0,
-                                      },
-                                      badgeTone: tab ==
-                                              DesktopNavTab.guardOverdueGuests
-                                          ? PillTone.warn
-                                          : (kpis.pendingGuardReviewsCount > 0
-                                              ? PillTone.err
-                                              : PillTone.warn),
-                                      onTap: () {
-                                        _hoverTimer?.cancel();
-                                        if (activeTab == tab &&
-                                            hasSub &&
-                                            !collapsed) {
-                                          setState(() {
-                                            _hoveredTab = null;
-                                            _expandedTab =
-                                                _expandedTab == tab ? null : tab;
-                                          });
-                                          return;
-                                        }
-                                        setState(() {
-                                          _hoveredTab = null;
-                                          _expandedTab = hasSub ? tab : null;
-                                        });
-                                        widget.onSelect(tab);
-                                      },
+                                    DesktopNavTab.guardReviewQueue =>
+                                      kpis.pendingGuardReviewsCount,
+                                    DesktopNavTab.guardOverdueGuests =>
+                                      overdueGuestCount,
+                                    _ => 0,
+                                  },
+                                  badgeTone: tab ==
+                                          DesktopNavTab.guardOverdueGuests
+                                      ? PillTone.warn
+                                      : (kpis.pendingGuardReviewsCount > 0
+                                          ? PillTone.err
+                                          : PillTone.warn),
+                                  onTap: () {
+                                    if (activeTab == tab &&
+                                        hasSub &&
+                                        !collapsed) {
+                                      setState(() {
+                                        _expandedTab =
+                                            _expandedTab == tab ? null : tab;
+                                      });
+                                      return;
+                                    }
+                                    setState(() {
+                                      _expandedTab = hasSub ? tab : null;
+                                    });
+                                    widget.onSelect(tab);
+                                  },
+                                ),
+                                if (hasSub &&
+                                    expanded &&
+                                    subWidgets.isNotEmpty)
+                                  TweenAnimationBuilder<double>(
+                                    key: ValueKey('submenu_${tab.name}'),
+                                    tween: Tween<double>(begin: 0.0, end: 1.0),
+                                    duration: SentryMotion.of(
+                                      context,
+                                      const Duration(milliseconds: 170),
                                     ),
-                                    if (hasSub &&
-                                        expanded &&
-                                        subWidgets.isNotEmpty)
-                                      TweenAnimationBuilder<double>(
-                                        key: ValueKey('submenu_${tab.name}'),
-                                        tween:
-                                            Tween<double>(begin: 0.0, end: 1.0),
-                                        duration: SentryMotion.of(
-                                          context,
-                                          const Duration(milliseconds: 170),
+                                    curve: Curves.easeOutCubic,
+                                    builder: (context, t, child) => Opacity(
+                                      opacity: (0.25 + 0.75 * t)
+                                          .clamp(0.0, 1.0),
+                                      child: Transform.translate(
+                                        offset: Offset(0, -6 * (1 - t)),
+                                        child: child,
+                                      ),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        left: 20,
+                                        top: 2,
+                                        bottom: 6,
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.only(
+                                          left: 10,
                                         ),
-                                        curve: Curves.easeOutCubic,
-                                        builder: (context, t, child) =>
-                                            Opacity(
-                                          opacity: (0.25 + 0.75 * t)
-                                              .clamp(0.0, 1.0),
-                                          child: Transform.translate(
-                                            offset: Offset(0, -6 * (1 - t)),
-                                            child: child,
+                                        decoration: BoxDecoration(
+                                          border: Border(
+                                            left: BorderSide(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.24),
+                                              width: 1.5,
+                                            ),
                                           ),
                                         ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 20,
-                                            top: 2,
-                                            bottom: 6,
-                                          ),
-                                          child: Container(
-                                            padding: const EdgeInsets.only(
-                                              left: 10,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              border: Border(
-                                                left: BorderSide(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.24),
-                                                  width: 1.5,
-                                                ),
-                                              ),
-                                            ),
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.stretch,
-                                              children: subWidgets,
-                                            ),
-                                          ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: subWidgets,
                                         ),
                                       ),
-                                  ],
-                                ),
-                              );
-                            }),
-                          ],
+                                    ),
+                                  ),
+                              ],
+                            );
+                          }),
                         ],
-                      ),
+                      ],
                     ),
                   ),
                 ),
@@ -1068,7 +1026,7 @@ class _NavItemState extends State<_NavItem> {
               curve: Curves.easeOutCubic,
               height: 42,
               padding: EdgeInsets.symmetric(
-                horizontal: widget.collapsed ? 0 : (_hover && !sel ? 14 : 12),
+                horizontal: widget.collapsed ? 0 : 12,
               ),
               decoration: BoxDecoration(
                 color: sel
@@ -1119,7 +1077,7 @@ class _NavItemState extends State<_NavItem> {
                             borderRadius: BorderRadius.circular(99),
                           ),
                         ),
-                        SizedBox(width: (sel || _hover) ? 9 : 12),
+                        const SizedBox(width: 10),
                         Icon(sel ? widget.tab.selectedIcon : widget.tab.icon,
                             size: 19, color: iconColor),
                         const SizedBox(width: 11),
@@ -1212,12 +1170,7 @@ class _NavSubItemState extends State<_NavSubItem> {
               duration:
                   SentryMotion.of(context, const Duration(milliseconds: 150)),
               curve: Curves.easeOutCubic,
-              padding: EdgeInsets.fromLTRB(
-                (_hover && !sel) ? 12 : 10,
-                7,
-                10,
-                7,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
                 color: sel
                     ? Colors.white.withValues(alpha: 0.18)
@@ -1228,15 +1181,19 @@ class _NavSubItemState extends State<_NavSubItem> {
               ),
               child: Row(
                 children: [
-                  AnimatedContainer(
-                    duration: SentryMotion.of(
-                        context, const Duration(milliseconds: 150)),
-                    width: sel ? 5 : (_hover ? 4 : 0),
-                    height: sel ? 5 : (_hover ? 4 : 0),
-                    margin: EdgeInsets.only(right: (sel || _hover) ? 8 : 0),
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
+                  SizedBox(
+                    width: 14,
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: SentryMotion.of(
+                            context, const Duration(milliseconds: 150)),
+                        width: sel ? 5 : (_hover ? 4 : 0),
+                        height: sel ? 5 : (_hover ? 4 : 0),
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
                     ),
                   ),
                   Expanded(

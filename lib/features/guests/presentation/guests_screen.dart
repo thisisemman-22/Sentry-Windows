@@ -246,12 +246,23 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
               final safePage = _visitPage.clamp(0, totalPages - 1);
               final pageRows =
                   filtered.skip(safePage * _pageSize).take(_pageSize).toList();
+              final plateWidth = PlateBadge.measureUniformWidth(
+                context,
+                pageRows.map((r) => (plateText: r.plateNumber, rfidUid: null)),
+                isCompact: true,
+              );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (var i = 0; i < pageRows.length; i++) ...[
                     if (i > 0) Divider(color: p.line, height: 22),
-                    _buildRequestRow(context, p, pageRows[i], actor),
+                    _buildRequestRow(
+                      context,
+                      p,
+                      pageRows[i],
+                      actor,
+                      plateWidth: plateWidth > 0 ? plateWidth : null,
+                    ),
                   ],
                   _buildPaginationFooter(
                     p,
@@ -271,8 +282,9 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
     BuildContext context,
     SentryPalette p,
     GuestVisitRequestDto req,
-    ProfileDto actor,
-  ) {
+    ProfileDto actor, {
+    double? plateWidth,
+  }) {
     final tone = switch (req.status) {
       'approved' => PillTone.ok,
       'pending' => PillTone.warn,
@@ -287,7 +299,7 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
       leading: PlateBadge(
         plateText: req.plateNumber,
         isCompact: true,
-        fixedWidth: 130,
+        fixedWidth: plateWidth,
       ),
       title: req.guestFullName,
       subtitle: timeWindow,
