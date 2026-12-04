@@ -845,6 +845,7 @@ class AdminVehicleDto {
   final String? model;
   final String? color;
   final String? ownerUserId;
+  final String? ownerName;
   final Map<String, dynamic> extra;
 
   const AdminVehicleDto({
@@ -858,6 +859,7 @@ class AdminVehicleDto {
     this.model,
     this.color,
     this.ownerUserId,
+    this.ownerName,
     this.extra = const {},
   });
 
@@ -874,6 +876,7 @@ class AdminVehicleDto {
       model: m['model']?.toString(),
       color: m['color']?.toString(),
       ownerUserId: m['owner_user_id']?.toString(),
+      ownerName: m['owner_name']?.toString(),
       extra: Map<String, dynamic>.from(m),
     );
   }
@@ -955,9 +958,12 @@ class AdminRfidCredentialDto {
   final String rfidUid;
   final String? vehicleId;
   final String? vehiclePlate;
+  final String? vehicleDisplayCode;
   final String? lossKind;
   final String? replacedById;
   final String? userId;
+  final String? holderName;
+  final String? universityId;
   final String? tagRef;
   final Map<String, dynamic> extra;
 
@@ -968,9 +974,12 @@ class AdminRfidCredentialDto {
     required this.rfidUid,
     this.vehicleId,
     this.vehiclePlate,
+    this.vehicleDisplayCode,
     this.lossKind,
     this.replacedById,
     this.userId,
+    this.holderName,
+    this.universityId,
     this.tagRef,
     this.extra = const {},
   });
@@ -984,9 +993,12 @@ class AdminRfidCredentialDto {
       rfidUid: m['rfid_uid']?.toString() ?? '',
       vehicleId: m['vehicle_id']?.toString(),
       vehiclePlate: m['vehicle_plate']?.toString(),
+      vehicleDisplayCode: m['vehicle_display_code']?.toString(),
       lossKind: m['loss_kind']?.toString(),
       replacedById: m['replaced_by_id']?.toString(),
       userId: m['user_id']?.toString(),
+      holderName: m['holder_name']?.toString(),
+      universityId: m['university_id']?.toString(),
       tagRef: m['tag_ref']?.toString(),
       extra: Map<String, dynamic>.from(m),
     );

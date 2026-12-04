@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/motion/motion.dart';
 import '../../../core/theme/sentry_colors.dart';
+import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/record_inspector.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/auth_models.dart';
@@ -14,11 +15,13 @@ import '../../guard_reviews/presentation/guard_reviews_screen.dart';
 import '../../live_gate_monitoring/presentation/live_gate_monitoring_screen.dart';
 
 final _liveGuardsProvider = FutureProvider.autoDispose
-    .family<AdminUsersListDto, ({String q, String status})>((ref, filter) async {
+    .family<AdminUsersListDto, ({String q, String status, int page})>(
+        (ref, filter) async {
   final res = await ref.watch(adminMonitoringRepositoryProvider).listGuards(
         q: filter.q.trim().isEmpty ? null : filter.q.trim(),
         status: filter.status == 'all' ? null : filter.status,
-        limit: 100,
+        limit: 25,
+        offset: filter.page * 25,
       );
   if (!res.ok || res.data == null) {
     throw StateError(res.error?.message ?? 'Guard roster unavailable');
@@ -70,10 +73,12 @@ class _GuardAccountsAdminTab extends ConsumerStatefulWidget {
 
 class _GuardAccountsAdminTabState
     extends ConsumerState<_GuardAccountsAdminTab> {
+  static const int _pageSize = 25;
   String? _banner;
   bool _bannerIsError = false;
   String _guardSearch = '';
   String _guardStatusFilter = 'all';
+  int _guardPage = 0;
 
   ProfileDto _toProfile(AdminUserDto u) {
     final active = u.status != 'inactive' &&
@@ -85,7 +90,7 @@ class _GuardAccountsAdminTabState
       username: u.email ?? u.universityId,
       fullName: u.fullName,
       role: UserRole.guard,
-      assignedStation: u.buildingId ?? 'Main Gate Booth 1',
+      assignedStation: u.buildingId ?? (u.email ?? u.universityId),
       isActive: active,
       email: u.email,
     );
@@ -107,7 +112,11 @@ class _GuardAccountsAdminTabState
     }
     final isReal = ref.watch(appConfigProvider).isReal;
     final ops = ref.watch(desktopOpsControllerProvider);
-    final filter = (q: _guardSearch, status: _guardStatusFilter);
+    final filter = (
+      q: _guardSearch,
+      status: _guardStatusFilter,
+      page: _guardPage,
+    );
     final liveAsync = isReal ? ref.watch(_liveGuardsProvider(filter)) : null;
 
     final mockGuards = ops.guardAccounts.where((g) {
@@ -127,10 +136,15 @@ class _GuardAccountsAdminTabState
       return true;
     }).toList();
 
+    final totalGuards =
+        isReal ? (liveAsync?.valueOrNull?.total ?? 0) : mockGuards.length;
+    final totalPages =
+        totalGuards == 0 ? 1 : (totalGuards + _pageSize - 1) ~/ _pageSize;
+    final safePage = _guardPage.clamp(0, totalPages - 1);
     final guardsList = isReal
         ? (liveAsync?.valueOrNull?.users.map(_toProfile).toList() ??
             <ProfileDto>[])
-        : mockGuards;
+        : mockGuards.skip(safePage * _pageSize).take(_pageSize).toList();
 
     return ScreenScaffold(
       children: [
@@ -176,12 +190,17 @@ class _GuardAccountsAdminTabState
                   final searchBox = SizedBox(
                     width: wide ? 300 : double.infinity,
                     child: TextField(
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search_rounded, size: 19),
-                        hintText: 'Search guard name, ID, or station…',
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                        hintText: isReal
+                            ? 'Search guard name or university ID…'
+                            : 'Search guard name, ID, or station…',
                         isDense: true,
                       ),
-                      onChanged: (v) => setState(() => _guardSearch = v),
+                      onChanged: (v) => setState(() {
+                        _guardSearch = v;
+                        _guardPage = 0;
+                      }),
                     ),
                   );
                   final statusChips = Wrap(
@@ -199,8 +218,10 @@ class _GuardAccountsAdminTabState
                                     : 'Inactive',
                           ),
                           selected: _guardStatusFilter == st,
-                          onSelected: (_) =>
-                              setState(() => _guardStatusFilter = st),
+                          onSelected: (_) => setState(() {
+                            _guardStatusFilter = st;
+                            _guardPage = 0;
+                          }),
                         ),
                     ],
                   );
@@ -264,6 +285,36 @@ class _GuardAccountsAdminTabState
                         filter,
                       ),
                     ],
+                    if (totalGuards > 0) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${safePage * _pageSize + 1}–${((safePage + 1) * _pageSize).clamp(0, totalGuards)} of $totalGuards · Page ${safePage + 1} of $totalPages',
+                            style: SentryTheme.mono(
+                                fontSize: 12, color: p.muted),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Previous page',
+                            onPressed: safePage == 0
+                                ? null
+                                : () =>
+                                    setState(() => _guardPage = safePage - 1),
+                            icon: const Icon(Icons.chevron_left),
+                          ),
+                          IconButton(
+                            tooltip: 'Next page',
+                            onPressed: (safePage + 1) >= totalPages
+                                ? null
+                                : () =>
+                                    setState(() => _guardPage = safePage + 1),
+                            icon: const Icon(Icons.chevron_right),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
             ],
@@ -278,7 +329,7 @@ class _GuardAccountsAdminTabState
     SentryPalette p,
     ProfileDto guard,
     ProfileDto actor,
-    ({String q, String status}) filter,
+    ({String q, String status, int page}) filter,
   ) {
     final isReal = ref.watch(appConfigProvider).isReal;
     return SentryRowTile(
@@ -512,13 +563,15 @@ class _GuardAccountsAdminTabState
                 controller: emailCtrl,
                 decoration: const InputDecoration(labelText: 'Email / Login'),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('guard_dialog_station_field'),
-                controller: stationCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Assigned Station'),
-              ),
+              if (!ref.read(appConfigProvider).isReal) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('guard_dialog_station_field'),
+                  controller: stationCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Assigned Station'),
+                ),
+              ],
             ],
           ),
         ),
@@ -563,8 +616,11 @@ class _GuardAccountsAdminTabState
           return;
         }
         if (res.ok) {
-          ref.invalidate(
-              _liveGuardsProvider((q: _guardSearch, status: _guardStatusFilter)));
+          ref.invalidate(_liveGuardsProvider((
+            q: _guardSearch,
+            status: _guardStatusFilter,
+            page: _guardPage,
+          )));
           setState(() {
             _bannerIsError = false;
             _banner =

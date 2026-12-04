@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/motion/motion.dart';
 import '../../../core/theme/sentry_colors.dart';
+import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/auth_models.dart';
@@ -22,7 +23,48 @@ class VehiclesRfidScreen extends ConsumerStatefulWidget {
 }
 
 class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
+  static const int _pageSize = 25;
   String _reqFilter = 'all';
+  int _vehPage = 0;
+  int _reqPage = 0;
+  int _rfidPage = 0;
+
+  Widget _buildPaginationFooter(
+    SentryPalette p, {
+    required int total,
+    required int page,
+    required ValueChanged<int> onPageChanged,
+  }) {
+    final totalPages = total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+    final safePage = page.clamp(0, totalPages - 1);
+    final start = total == 0 ? 0 : safePage * _pageSize + 1;
+    final end = total == 0 ? 0 : ((safePage + 1) * _pageSize).clamp(0, total);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            '$start–$end of $total · Page ${safePage + 1} of $totalPages',
+            style: SentryTheme.mono(fontSize: 12, color: p.muted),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Previous page',
+            onPressed: safePage == 0 ? null : () => onPageChanged(safePage - 1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          IconButton(
+            tooltip: 'Next page',
+            onPressed: (safePage + 1) >= totalPages
+                ? null
+                : () => onPageChanged(safePage + 1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,13 +114,19 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
         for (final v in u.vehicles) (owner: u, v: v),
     ];
 
+    final total = vehicles.length;
+    final totalPages = total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+    final safePage = _vehPage.clamp(0, totalPages - 1);
+    final pageItems =
+        vehicles.skip(safePage * _pageSize).take(_pageSize).toList();
+
     return SentryCard(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(
-            title: 'Approved campus fleet (${vehicles.length})',
+            title: 'Approved campus fleet ($total)',
             subtitle:
                 'Cars require a plate number; motorcycles require an RFID tag.',
             trailing: FilledButton.icon(
@@ -100,24 +148,28 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               message:
                   'Approved campus vehicles appear here once synced with FastAPI.',
             )
-          else
-            for (var i = 0; i < vehicles.length; i++) ...[
+          else ...[
+            for (var i = 0; i < pageItems.length; i++) ...[
               if (i > 0) Divider(color: p.line, height: 1),
               SentryRowTile(
                 leading: PlateBadge(
-                  plateText: vehicles[i].v.plateNumberDisplay,
+                  plateText: pageItems[i].v.plateNumberDisplay,
+                  rfidUid: pageItems[i].v.plateNumberDisplay == null
+                      ? pageItems[i].v.rfidUid
+                      : null,
                   isCompact: true,
+                  fixedWidth: 130,
                 ),
-                title: vehicles[i].owner.fullName,
-                subtitle: vehicles[i].v.vehicleType == 'motorcycle'
+                title: pageItems[i].owner.fullName,
+                subtitle: pageItems[i].v.vehicleType == 'motorcycle'
                     ? 'Motorcycle'
                     : 'Car',
                 badges: [
                   StatusPill(
-                    label: vehicles[i].v.isGateEligible
+                    label: pageItems[i].v.isGateEligible
                         ? 'Gate Eligible'
-                        : vehicles[i].v.approvalStatus,
-                    tone: vehicles[i].v.isGateEligible
+                        : pageItems[i].v.approvalStatus,
+                    tone: pageItems[i].v.isGateEligible
                         ? PillTone.ok
                         : PillTone.warn,
                   ),
@@ -126,24 +178,24 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                   context,
                   frosted: true,
                   title:
-                      '${vehicles[i].v.vehicleCode} · ${vehicles[i].owner.fullName}',
+                      '${pageItems[i].v.vehicleCode} · ${pageItems[i].owner.fullName}',
                   subtitle:
-                      'Registered ${vehicles[i].v.vehicleType} credentials',
+                      'Registered ${pageItems[i].v.vehicleType} credentials',
                   actionsBuilder: (ctx) => [
                     OutlinedButton(
-                      key: Key('edit_vehicle_${vehicles[i].v.vehicleCode}'),
+                      key: Key('edit_vehicle_${pageItems[i].v.vehicleCode}'),
                       onPressed: () {
                         Navigator.pop(ctx);
                         _openEditVehicleDialog(
                           actor,
-                          vehicles[i].owner,
-                          vehicles[i].v,
+                          pageItems[i].owner,
+                          pageItems[i].v,
                         );
                       },
                       child: const Text('Edit'),
                     ),
                     OutlinedButton(
-                      key: Key('remove_vehicle_${vehicles[i].v.vehicleCode}'),
+                      key: Key('remove_vehicle_${pageItems[i].v.vehicleCode}'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: SentryColors.crimson,
                       ),
@@ -153,8 +205,8 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                             .read(sentryScenarioProvider.notifier)
                             .editOrRemoveParticipantVehicle(
                               actor: actor,
-                              userCode: vehicles[i].owner.userCode,
-                              vehicleCode: vehicles[i].v.vehicleCode,
+                              userCode: pageItems[i].owner.userCode,
+                              vehicleCode: pageItems[i].v.vehicleCode,
                               remove: true,
                             );
                       },
@@ -167,32 +219,39 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                       KeyValueRow(
                           label: 'Owner',
                           value:
-                              '${vehicles[i].owner.fullName} (${vehicles[i].owner.userCode})'),
+                              '${pageItems[i].owner.fullName} (${pageItems[i].owner.userCode})'),
                       KeyValueRow(
                           label: 'Plate',
-                          value: vehicles[i].v.plateNumberDisplay ?? '—',
+                          value: pageItems[i].v.plateNumberDisplay ?? '—',
                           mono: true),
                       KeyValueRow(
                           label: 'RFID UID',
-                          value: vehicles[i].v.rfidUid ?? '—',
+                          value: pageItems[i].v.rfidUid ?? '—',
                           mono: true),
                       KeyValueRow(
                           label: 'Approval',
-                          value: vehicles[i].v.approvalStatus,
+                          value: pageItems[i].v.approvalStatus,
                           mono: true),
                       KeyValueRow(
                           label: 'Authorization',
-                          value: vehicles[i].v.authorizationStatus,
+                          value: pageItems[i].v.authorizationStatus,
                           mono: true),
                       KeyValueRow(
                           label: 'Vehicle ID',
-                          value: vehicles[i].v.vehicleId,
+                          value: pageItems[i].v.vehicleId,
                           mono: true),
                     ],
                   ),
                 ),
               ),
             ],
+            _buildPaginationFooter(
+              p,
+              total: total,
+              page: safePage,
+              onPageChanged: (next) => setState(() => _vehPage = next),
+            ),
+          ],
         ],
       ),
     );
@@ -207,6 +266,12 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
       }
       return r.status == _reqFilter;
     }).toList();
+
+    final total = requests.length;
+    final totalPages = total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+    final safePage = _reqPage.clamp(0, totalPages - 1);
+    final pageRequests =
+        requests.skip(safePage * _pageSize).take(_pageSize).toList();
 
     return SentryCard(
       padding: const EdgeInsets.all(24),
@@ -230,7 +295,10 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                   ChoiceChip(
                     label: Text(f),
                     selected: _reqFilter == f,
-                    onSelected: (_) => setState(() => _reqFilter = f),
+                    onSelected: (_) => setState(() {
+                      _reqFilter = f;
+                      _reqPage = 0;
+                    }),
                   ),
               ],
             ),
@@ -242,38 +310,40 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               title: 'No vehicle requests',
               message: 'No user vehicle submissions match this filter.',
             )
-          else
-            for (var i = 0; i < requests.length; i++) ...[
+          else ...[
+            for (var i = 0; i < pageRequests.length; i++) ...[
               if (i > 0) Divider(color: p.line, height: 1),
               SentryRowTile(
                 leading: PlateBadge(
-                  plateText: requests[i].plateNumber,
-                  rfidUid: requests[i].rfidUid,
+                  plateText: pageRequests[i].plateNumber,
+                  rfidUid: pageRequests[i].rfidUid,
                   isCompact: true,
+                  fixedWidth: 130,
                 ),
-                title: requests[i].userFullName,
-                subtitle: requests[i].rejectionReason != null
-                    ? 'Reason: ${requests[i].rejectionReason}'
-                    : '${requests[i].vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car'} · ${requests[i].userRole}',
+                title: pageRequests[i].userFullName,
+                subtitle: pageRequests[i].rejectionReason != null
+                    ? 'Reason: ${pageRequests[i].rejectionReason}'
+                    : '${pageRequests[i].vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car'} · ${pageRequests[i].userRole}',
                 badges: [
                   StatusPill(
-                    label: requests[i].status,
-                    tone: requests[i].status == 'approved'
+                    label: pageRequests[i].status,
+                    tone: pageRequests[i].status == 'approved'
                         ? PillTone.ok
-                        : requests[i].status == 'rejected'
+                        : pageRequests[i].status == 'rejected'
                             ? PillTone.err
                             : PillTone.warn,
                   ),
                 ],
                 actions: [
-                  if (requests[i].status == 'pending') ...[
+                  if (pageRequests[i].status == 'pending') ...[
                     FilledButton(
-                      key: Key('approve_vehicle_req_${requests[i].requestId}'),
+                      key: Key(
+                          'approve_vehicle_req_${pageRequests[i].requestId}'),
                       onPressed: () {
                         ref
                             .read(desktopOpsControllerProvider.notifier)
                             .reviewVehicleRequest(
-                              requestId: requests[i].requestId,
+                              requestId: pageRequests[i].requestId,
                               approve: true,
                               actor: actor,
                             );
@@ -281,18 +351,26 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                       child: const Text('Approve'),
                     ),
                     OutlinedButton(
-                      key: Key('reject_vehicle_req_${requests[i].requestId}'),
+                      key:
+                          Key('reject_vehicle_req_${pageRequests[i].requestId}'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: SentryColors.crimson,
                       ),
                       onPressed: () =>
-                          _openRejectRequestDialog(actor, requests[i]),
+                          _openRejectRequestDialog(actor, pageRequests[i]),
                       child: const Text('Reject'),
                     ),
                   ],
                 ],
               ),
             ],
+            _buildPaginationFooter(
+              p,
+              total: total,
+              page: safePage,
+              onPageChanged: (next) => setState(() => _reqPage = next),
+            ),
+          ],
         ],
       ),
     );
@@ -301,6 +379,11 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
   Widget _buildRfidTab(BuildContext context, ProfileDto actor) {
     final p = SentryPalette.of(context);
     final ops = ref.watch(desktopOpsControllerProvider);
+    final total = ops.rfidTags.length;
+    final totalPages = total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+    final safePage = _rfidPage.clamp(0, totalPages - 1);
+    final pageTags =
+        ops.rfidTags.skip(safePage * _pageSize).take(_pageSize).toList();
 
     return SentryCard(
       padding: const EdgeInsets.all(24),
@@ -308,7 +391,7 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(
-            title: 'RFID tag inventory (${ops.rfidTags.length})',
+            title: 'RFID tag inventory ($total)',
             subtitle:
                 'Register tags, assign to users/vehicles, deactivate, or replace.',
             trailing: FilledButton.icon(
@@ -325,49 +408,38 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               title: 'No RFID tags loaded',
               message: 'Registered RFID tags appear here once loaded.',
             )
-          else
-            for (var i = 0; i < ops.rfidTags.length; i++) ...[
+          else ...[
+            for (var i = 0; i < pageTags.length; i++) ...[
               if (i > 0) Divider(color: p.line, height: 1),
               SentryRowTile(
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: p.subtle,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: p.line),
-                  ),
-                  child: Icon(
-                    Icons.nfc_rounded,
-                    size: 18,
-                    color: ops.rfidTags[i].status == 'active'
-                        ? p.crimson
-                        : p.muted,
-                  ),
+                leading: PlateBadge(
+                  rfidUid: pageTags[i].rfidUid,
+                  isCompact: true,
+                  fixedWidth: 130,
                 ),
-                title: ops.rfidTags[i].rfidUid,
-                subtitle: ops.rfidTags[i].assignedUserCode != null
-                    ? 'Assigned to ${ops.rfidTags[i].assignedUserCode} · ${ops.rfidTags[i].assignedVehicleCode ?? '—'}'
+                title: pageTags[i].rfidUid,
+                subtitle: pageTags[i].assignedUserCode != null
+                    ? 'Assigned to ${pageTags[i].assignedUserCode} · ${pageTags[i].assignedVehicleCode ?? '—'}'
                     : 'Unassigned tag',
                 badges: [
                   StatusPill(
-                    label: ops.rfidTags[i].status,
-                    tone: ops.rfidTags[i].status == 'active'
+                    label: pageTags[i].status,
+                    tone: pageTags[i].status == 'active'
                         ? PillTone.ok
-                        : ops.rfidTags[i].status == 'deactivated'
+                        : pageTags[i].status == 'deactivated'
                             ? PillTone.err
                             : PillTone.neutral,
                   ),
                 ],
                 actions: [
-                  if (ops.rfidTags[i].status != 'deactivated' &&
-                      ops.rfidTags[i].status != 'replaced') ...[
+                  if (pageTags[i].status != 'deactivated' &&
+                      pageTags[i].status != 'replaced') ...[
                     OutlinedButton(
                       onPressed: () {
                         ref
                             .read(desktopOpsControllerProvider.notifier)
                             .updateRfidTag(
-                              tagId: ops.rfidTags[i].tagId,
+                              tagId: pageTags[i].tagId,
                               status: 'deactivated',
                               actor: actor,
                             );
@@ -376,13 +448,20 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                     ),
                     OutlinedButton(
                       onPressed: () =>
-                          _openReplaceTagDialog(actor, ops.rfidTags[i]),
+                          _openReplaceTagDialog(actor, pageTags[i]),
                       child: const Text('Replace'),
                     ),
                   ],
                 ],
               ),
             ],
+            _buildPaginationFooter(
+              p,
+              total: total,
+              page: safePage,
+              onPageChanged: (next) => setState(() => _rfidPage = next),
+            ),
+          ],
         ],
       ),
     );

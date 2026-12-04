@@ -112,6 +112,41 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           backgroundColor: p.bg,
           body: Stack(
             children: [
+              // Subtle BatStateU Crimson branded top wash & aerial campus watermark
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Opacity(
+                        opacity: p.isDark ? 0.14 : 0.08,
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            painter: CampusAerialPainter(dark: p.isDark),
+                          ),
+                        ),
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: const [0.0, 0.42, 1.0],
+                            colors: [
+                              SentryColors.crimson.withValues(
+                                alpha: p.isDark ? 0.28 : 0.14,
+                              ),
+                              SentryColors.crimson.withValues(alpha: 0.03),
+                              p.bg.withValues(alpha: 0.94),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
               // Subtle top-right theme toggle
               Positioned(
                 top: 24,
@@ -148,39 +183,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ),
 
-              // Centered editorial split stage
+              // Centered vertical stack: SENTRY branding up top, sign-in card below
               Center(
                 child: SingleChildScrollView(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 40, vertical: 36),
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1020),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final wide = constraints.maxWidth >= 780;
-                        final hero =
-                            _buildEditorialLeft(context, compact: !wide);
-                        final form =
-                            _buildFormCard(context, authState, config.isMock);
-                        if (!wide) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              hero,
-                              const SizedBox(height: 28),
-                              form,
-                            ],
-                          );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(flex: 11, child: hero),
-                            const SizedBox(width: 56),
-                            Expanded(flex: 10, child: form),
-                          ],
-                        );
-                      },
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildVerticalBrandHeader(context),
+                        const SizedBox(height: 22),
+                        _buildFormCard(context, authState, config.isMock),
+                      ],
                     ),
                   ),
                 ),
@@ -192,196 +209,74 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  Widget _buildEditorialLeft(BuildContext context, {required bool compact}) {
-    final logo = GestureDetector(
-      key: const Key('login_logo_hero'),
-      behavior: HitTestBehavior.opaque,
-      onTap: _handleLogoTap,
-      child: compact
-          ? const SentryInteractiveLogo(size: 42)
-          : const SentryInteractiveLogo(size: 64),
-    );
-    if (compact) {
-      return Row(
-        children: [
-          logo,
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'SENTRY',
-                style: SentryTheme.display(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: SentryPalette.of(context).text,
-                ),
-              ),
-              Text(
-                'Batangas State University · Alangilan',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: SentryPalette.of(context).muted,
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
-    }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        height: 468,
-        decoration: BoxDecoration(
-          color: const Color(0xFF14070A),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const Opacity(
-              opacity: 0.24,
-              child: RepaintBoundary(
-                child: CustomPaint(painter: CampusAerialPainter(dark: true)),
-              ),
-            ),
-            DecoratedBox(
+  Widget _buildVerticalBrandHeader(BuildContext context) {
+    final p = SentryPalette.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            key: const Key('login_logo_hero'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _handleLogoTap,
+            child: Container(
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0.85, -0.75),
-                  radius: 1.35,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                   colors: [
-                    SentryColors.crimson.withValues(alpha: 0.48),
-                    SentryColors.crimsonDeep.withValues(alpha: 0.72),
-                    const Color(0xFF120608).withValues(alpha: 0.96),
+                    SentryColors.crimson,
+                    SentryColors.crimsonDeep,
                   ],
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'BATANGAS STATE UNIVERSITY',
-                          overflow: TextOverflow.ellipsis,
-                          style: SentryTheme.eyebrow(
-                            color: Colors.white.withValues(alpha: 0.78),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.16),
-                          ),
-                        ),
-                        child: Text(
-                          'ALANGILAN',
-                          style: SentryTheme.mono(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  Align(alignment: Alignment.centerLeft, child: logo),
-                  const SizedBox(height: 20),
-                  Text(
-                    'SENTRY',
-                    style: SentryTheme.display(
-                      fontSize: 48,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.6,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Alangilan campus gatehouse & parking desk',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.82),
-                      fontSize: 15,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Container(
-                    height: 1,
-                    color: Colors.white.withValues(alpha: 0.14),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'ZONES',
-                              style: SentryTheme.eyebrow(
-                                color: Colors.white.withValues(alpha: 0.56),
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'Lots B1 – B5',
-                              style: SentryTheme.mono(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'ACCESS',
-                              style: SentryTheme.eyebrow(
-                                color: Colors.white.withValues(alpha: 0.56),
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'Guard & Admin Desk',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white.withValues(alpha: 0.92),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: SentryColors.crimson.withValues(alpha: 0.28),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
                   ),
                 ],
               ),
+              child: const SentryInteractiveLogo.inverted(size: 56),
             ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(height: 16),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: 'SENT', style: TextStyle(color: p.text)),
+              const TextSpan(
+                text: 'RY',
+                style: TextStyle(color: SentryColors.crimson),
+              ),
+            ],
+            style: SentryTheme.display(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.6,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'BATANGAS STATE UNIVERSITY · ALANGILAN',
+          textAlign: TextAlign.center,
+          style: SentryTheme.eyebrow(color: p.crimson),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Smart Campus Gatehouse & Parking Desk · Lots B1 – B5',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: p.muted,
+                fontSize: 13,
+              ),
+        ),
+      ],
     );
   }
 
@@ -395,12 +290,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       index: 1,
       scale: true,
       child: SentryCard(
-        padding: const EdgeInsets.all(32),
-        radius: 14,
+        padding: EdgeInsets.zero,
+        radius: 16,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
+            Container(
+              height: 4,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [SentryColors.crimson, SentryColors.crimsonDeep],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(30),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
             Text(
               'GATEHOUSE WORKSTATION',
               style: SentryTheme.eyebrow(color: p.crimson),
@@ -621,6 +530,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ],
             ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -628,8 +540,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 }
 
-/// Crisp segmented selector pill for demo persona presets.
-class _PersonaButton extends StatelessWidget {
+/// Crisp segmented selector pill for demo persona presets with smooth hover.
+class _PersonaButton extends StatefulWidget {
   final String label;
   final bool selected;
   final IconData icon;
@@ -644,43 +556,64 @@ class _PersonaButton extends StatelessWidget {
   });
 
   @override
+  State<_PersonaButton> createState() => _PersonaButtonState();
+}
+
+class _PersonaButtonState extends State<_PersonaButton> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
-    final fg = selected ? p.text : p.muted;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(7),
-        child: AnimatedContainer(
-          duration: SentryMotion.of(context, SentryMotion.short),
-          curve: SentryMotion.emphasized,
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-          decoration: BoxDecoration(
-            color: selected ? p.card : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(
-              color: selected ? p.line : Colors.transparent,
+    final selected = widget.selected;
+    final fg = selected ? p.text : (_hover ? p.text : p.muted);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: BorderRadius.circular(7),
+          child: AnimatedContainer(
+            duration: SentryMotion.of(context, SentryMotion.short),
+            curve: SentryMotion.emphasized,
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+            decoration: BoxDecoration(
+              color: selected
+                  ? p.card
+                  : (_hover ? p.card.withValues(alpha: 0.55) : Colors.transparent),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(
+                color: selected
+                    ? p.line
+                    : (_hover ? p.line.withValues(alpha: 0.5) : Colors.transparent),
+              ),
+              boxShadow: selected ? p.shadowSoft : null,
             ),
-            boxShadow: selected ? p.shadowSoft : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: selected ? p.crimson : p.muted),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: fg,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  widget.icon,
+                  size: 16,
+                  color: selected ? p.crimson : (_hover ? p.slate : p.muted),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    widget.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: fg,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

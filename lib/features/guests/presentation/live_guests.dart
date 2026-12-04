@@ -345,6 +345,7 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
                           leading: PlateBadge(
                             plateText: d.visits[i].plate,
                             isCompact: true,
+                            fixedWidth: 130,
                           ),
                           title: d.visits[i].guestName,
                           subtitle: [

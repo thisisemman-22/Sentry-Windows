@@ -1,7 +1,10 @@
-import 'package:intl/intl.dart';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import '../../../app/providers.dart';
+import '../../../core/motion/motion.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
@@ -34,21 +37,21 @@ class OverviewScreen extends ConsumerWidget {
     final reviews = queue.valueOrNull?.total;
     final latest = gates.valueOrNull?.firstOrNull;
     final degraded = parking.hasError || gates.hasError || queue.hasError;
-    void inspect(_Lens lens, {String? lot}) {
-      final title = lot != null
-          ? '$lot · ${planNames[lot]}'
-          : switch (lens) {
-              _Lens.parking => 'Parking capacity',
-              _Lens.activity => 'Gate activity',
-              _Lens.reviews => 'Pending reviews',
-              _Lens.health => 'System health',
-            };
+    void inspect(_Lens lens, {String? lot, Offset? anchor}) {
+      if (lens == _Lens.parking && lot != null) {
+        _showAnchoredLotPopover(context, lotCode: lot, anchor: anchor);
+        return;
+      }
+      final title = switch (lens) {
+        _Lens.parking => 'Parking capacity',
+        _Lens.activity => 'Gate activity',
+        _Lens.reviews => 'Pending reviews',
+        _Lens.health => 'System health',
+      };
       showDetailsSheet<void>(
         context,
         title: title,
-        width: (lens == _Lens.parking && lot != null && lot != 'B5')
-            ? 740
-            : 520,
+        width: 520,
         builder: (_) => _Inspector(lens: lens, lot: lot),
       );
     }
@@ -99,7 +102,8 @@ class OverviewScreen extends ConsumerWidget {
       ],
     );
     final map = CampusTacticalMap(
-      onInspect: (code) => inspect(_Lens.parking, lot: code),
+      onInspect: (code, anchor) =>
+          inspect(_Lens.parking, lot: code, anchor: anchor),
       onOpenParkingMap: DesktopNavTab.parking.isVisibleFor(role)
           ? () => ref.read(selectedDesktopTabProvider.notifier).state =
               DesktopNavTab.parking
@@ -108,7 +112,8 @@ class OverviewScreen extends ConsumerWidget {
     final directory = _LotDirectory(
       lots: lots,
       ready: parkingReady,
-      onInspect: (code) => inspect(_Lens.parking, lot: code),
+      onInspect: (code, anchor) =>
+          inspect(_Lens.parking, lot: code, anchor: anchor),
       onSummary: () => inspect(_Lens.parking),
     );
     final signals = [
@@ -238,51 +243,106 @@ class OverviewScreen extends ConsumerWidget {
   }
 }
 
-class _Signal extends StatelessWidget {
+class _Signal extends StatefulWidget {
   final IconData icon;
   final String title, value;
   final VoidCallback onTap;
-  const _Signal(
-      {super.key,
-      required this.icon,
-      required this.title,
-      required this.value,
-      required this.onTap});
+  const _Signal({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onTap,
+  });
+
   @override
-  Widget build(BuildContext context) => InkWell(
-      onTap: onTap,
-      child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          child: Row(children: [
-            Icon(icon, color: const Color(0xffe9e3e4), size: 22),
-            const SizedBox(width: 12),
-            Expanded(
-                child: Column(
+  State<_Signal> createState() => _SignalState();
+}
+
+class _SignalState extends State<_Signal> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 150)),
+            color: _hover
+                ? Colors.white.withValues(alpha: 0.07)
+                : Colors.transparent,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            child: Row(
+              children: [
+                Icon(
+                  widget.icon,
+                  color: _hover
+                      ? SentryColors.crimsonDarkAccent
+                      : const Color(0xffe9e3e4),
+                  size: 22,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text(title,
-                      style: const TextStyle(
-                          color: Color(0xffd3d3d7), fontSize: 12)),
-                  Text(value,
-                      style: SentryTheme.display(
+                      Text(
+                        widget.title,
+                        style: TextStyle(
+                          color: _hover
+                              ? Colors.white.withValues(alpha: 0.88)
+                              : const Color(0xffd3d3d7),
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        widget.value,
+                        style: SentryTheme.display(
                           fontSize: 16,
                           color: Colors.white,
-                          fontWeight: FontWeight.w600)),
-                ])),
-            const Icon(Icons.chevron_right, color: Colors.white70, size: 16),
-          ])));
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                AnimatedPadding(
+                  duration: SentryMotion.of(
+                      context, const Duration(milliseconds: 150)),
+                  padding: EdgeInsets.only(right: _hover ? 0 : 3),
+                  child: Icon(
+                    Icons.chevron_right,
+                    color: _hover ? Colors.white : Colors.white70,
+                    size: 16,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _LotDirectory extends StatelessWidget {
   final List<LotSummaryDto> lots;
   final bool ready;
-  final ValueChanged<String> onInspect;
+  final void Function(String lotCode, Offset? anchor) onInspect;
   final VoidCallback onSummary;
-  const _LotDirectory(
-      {required this.lots,
-      required this.ready,
-      required this.onInspect,
-      required this.onSummary});
+  const _LotDirectory({
+    required this.lots,
+    required this.ready,
+    required this.onInspect,
+    required this.onSummary,
+  });
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
@@ -290,39 +350,12 @@ class _LotDirectory extends StatelessWidget {
     final total = formal.fold(0, (sum, l) => sum + l.totalSpaces);
     final free = formal.fold(0, (sum, l) => sum + l.trulyAvailableSpaces);
     final unknown = formal.fold(0, (n, l) => n + l.physicalUnknownOrStale);
-    Widget lotRow(LotSummaryDto l) => InkWell(
-        key: Key('directory_${l.lotCode}'),
-        onTap: () => onInspect(l.lotCode),
-        child: Padding(
-            padding: EdgeInsets.zero,
-            child: Row(children: [
-              SizedBox(
-                  width: 32,
-                  child: Text(l.lotCode,
-                      style: SentryTheme.mono(
-                          fontSize: 13,
-                          color: p.muted,
-                          fontWeight: FontWeight.w600))),
-              Expanded(
-                  child: Text(planNames[l.lotCode] ?? l.lotName,
-                      style: TextStyle(
-                          color: p.text,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600))),
-              Text(
-                  l.isOverflow
-                      ? 'Aggregate'
-                      : !ready
-                          ? '—'
-                          : l.totalSpaces == 0
-                              ? 'Unmapped'
-                              : l.totalSpaces == l.physicalUnknownOrStale
-                                  ? 'Unknown'
-                                  : '${l.trulyAvailableSpaces} free',
-                  style: TextStyle(color: p.slate, fontSize: 13)),
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right, size: 16, color: p.muted),
-            ])));
+    Widget lotRow(LotSummaryDto l) => _DirectoryLotRow(
+          key: Key('directory_${l.lotCode}'),
+          lot: l,
+          ready: ready,
+          onInspect: onInspect,
+        );
     Widget content(bool bounded) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -644,7 +677,7 @@ class _OverviewLotQuickMapState extends ConsumerState<_OverviewLotQuickMap> {
           selectedSpaceCode: _selectedCode,
           awaitingTelemetry: false,
           topInset: 14,
-          preferredHeight: 380,
+          preferredHeight: 300,
           onSelectSpace: (space) {
             setState(() => _selectedCode = space.spaceCode);
           },
@@ -703,4 +736,286 @@ class _OverviewLotQuickMapState extends ConsumerState<_OverviewLotQuickMap> {
       ],
     );
   }
+}
+
+class _DirectoryLotRow extends StatefulWidget {
+  final LotSummaryDto lot;
+  final bool ready;
+  final void Function(String lotCode, Offset? anchor) onInspect;
+
+  const _DirectoryLotRow({
+    super.key,
+    required this.lot,
+    required this.ready,
+    required this.onInspect,
+  });
+
+  @override
+  State<_DirectoryLotRow> createState() => _DirectoryLotRowState();
+}
+
+class _DirectoryLotRowState extends State<_DirectoryLotRow> {
+  bool _hover = false;
+
+  void _handleTap() {
+    final box = context.findRenderObject() as RenderBox?;
+    final anchor = box?.localToGlobal(box.size.centerLeft(Offset.zero));
+    widget.onInspect(widget.lot.lotCode, anchor);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    final l = widget.lot;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: _handleTap,
+          child: AnimatedContainer(
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 140)),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: _hover ? p.crimsonTint : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 32,
+                  child: Text(
+                    l.lotCode,
+                    style: SentryTheme.mono(
+                      fontSize: 13,
+                      color: _hover ? p.crimson : p.muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    planNames[l.lotCode] ?? l.lotName,
+                    style: TextStyle(
+                      color: p.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Text(
+                  l.isOverflow
+                      ? 'Aggregate'
+                      : !widget.ready
+                          ? '—'
+                          : l.totalSpaces == 0
+                              ? 'Unmapped'
+                              : l.totalSpaces == l.physicalUnknownOrStale
+                                  ? 'Unknown'
+                                  : '${l.trulyAvailableSpaces} free',
+                  style: TextStyle(
+                    color: _hover ? p.crimsonHover : p.slate,
+                    fontSize: 13,
+                    fontWeight: _hover ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                AnimatedPadding(
+                  duration: SentryMotion.of(
+                      context, const Duration(milliseconds: 140)),
+                  padding: EdgeInsets.only(right: _hover ? 0 : 2),
+                  child: Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: _hover ? p.crimson : p.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows a dynamic floating preview card anchored near the clicked lot element.
+Future<void> _showAnchoredLotPopover(
+  BuildContext context, {
+  required String lotCode,
+  Offset? anchor,
+}) {
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Close lot preview',
+    barrierColor: Colors.black.withValues(alpha: 0.24),
+    transitionDuration: SentryMotion.of(
+      context,
+      const Duration(milliseconds: 220),
+    ),
+    pageBuilder: (ctx, animation, secondaryAnimation) {
+      final p = SentryPalette.of(ctx);
+      final screen = MediaQuery.sizeOf(ctx);
+      final cardWidth = lotCode == 'B5'
+          ? math.min(440.0, screen.width - 32)
+          : math.min(680.0, screen.width - 32);
+      final maxHeight = math.min(540.0, screen.height - 32);
+
+      final click = anchor ?? Offset(screen.width / 2, screen.height / 2);
+      const margin = 16.0;
+      // Prefer opening gently toward the available space next to the click point.
+      final preferRight = click.dx < screen.width * 0.52;
+      final desiredLeft =
+          preferRight ? click.dx + 14 : click.dx - cardWidth - 14;
+      final desiredTop = click.dy - 90;
+      final left = desiredLeft
+          .clamp(
+            margin,
+            math.max(margin, screen.width - cardWidth - margin),
+          )
+          .toDouble();
+      final top = desiredTop
+          .clamp(
+            margin,
+            math.max(margin, screen.height - maxHeight - margin),
+          )
+          .toDouble();
+
+      final relX =
+          (((click.dx - left) / cardWidth) * 2 - 1).clamp(-1.0, 1.0);
+      final relY =
+          (((click.dy - top) / maxHeight) * 2 - 1).clamp(-1.0, 1.0);
+      final scaleAnim = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
+      );
+
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(ctx).maybePop(),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Stack(
+            children: [
+              Positioned(
+                left: left,
+                top: top,
+                width: cardWidth,
+                child: FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.88, end: 1.0)
+                        .animate(scaleAnim),
+                    alignment: Alignment(relX, relY),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: Container(
+                        constraints: BoxConstraints(maxHeight: maxHeight),
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: p.card,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: p.line),
+                          boxShadow: p.shadowRaised,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              height: 3.5,
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    SentryColors.crimson,
+                                    SentryColors.crimsonDeep,
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                14,
+                                12,
+                                12,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.crimsonTint,
+                                      borderRadius: BorderRadius.circular(7),
+                                      border: Border.all(
+                                        color: p.crimson.withValues(alpha: 0.3),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      lotCode,
+                                      style: SentryTheme.mono(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.crimson,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      planNames[lotCode] ?? lotCode,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: SentryTheme.display(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.text,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Close (Esc)',
+                                    onPressed: () =>
+                                        Navigator.of(ctx).maybePop(),
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(height: 1, color: p.line),
+                            Flexible(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(20),
+                                child: _Inspector(
+                                  lens: _Lens.parking,
+                                  lot: lotCode,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (_, __, ___, child) => child,
+  );
 }

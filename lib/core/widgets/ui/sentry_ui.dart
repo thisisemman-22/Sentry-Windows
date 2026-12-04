@@ -766,7 +766,7 @@ class SegmentTabs extends StatelessWidget {
   }
 }
 
-class _SegmentButton extends StatelessWidget {
+class _SegmentButton extends StatefulWidget {
   final String label;
   final IconData? icon;
   final bool selected;
@@ -781,53 +781,75 @@ class _SegmentButton extends StatelessWidget {
   });
 
   @override
+  State<_SegmentButton> createState() => _SegmentButtonState();
+}
+
+class _SegmentButtonState extends State<_SegmentButton> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
 
-    final fg = selected ? p.text : p.muted;
-    final iconColor = selected ? p.crimson : p.muted;
+    final selected = widget.selected;
+    final fg = selected ? p.text : (_hover ? p.text : p.muted);
+    final iconColor =
+        selected ? p.crimson : (_hover ? p.crimsonHover : p.muted);
     return Semantics(
       selected: selected,
       button: true,
-      label: label,
+      label: widget.label,
       excludeSemantics: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(7),
-          child: AnimatedContainer(
-            duration: SentryMotion.of(context, SentryMotion.short),
-            curve: SentryMotion.emphasized,
-            constraints: const BoxConstraints(minHeight: 34),
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-            decoration: BoxDecoration(
-              color: selected ? p.card : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: selected ? p.line : Colors.transparent,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(7),
+            child: AnimatedContainer(
+              duration: SentryMotion.of(context, SentryMotion.short),
+              curve: SentryMotion.emphasized,
+              constraints: const BoxConstraints(minHeight: 34),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+              decoration: BoxDecoration(
+                color: selected
+                    ? p.card
+                    : (_hover
+                        ? p.card.withValues(alpha: 0.60)
+                        : Colors.transparent),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(
+                  color: selected
+                      ? p.line
+                      : (_hover
+                          ? p.line.withValues(alpha: 0.55)
+                          : Colors.transparent),
+                ),
+                boxShadow: selected ? p.shadowSoft : null,
               ),
-              boxShadow: selected ? p.shadowSoft : null,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 15, color: iconColor),
-                  const SizedBox(width: 7),
-                ],
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      color: fg,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.icon != null) ...[
+                    Icon(widget.icon, size: 15, color: iconColor),
+                    const SizedBox(width: 7),
+                  ],
+                  Flexible(
+                    child: Text(
+                      widget.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                        color: fg,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1358,10 +1380,15 @@ class _SentryRowTileState extends State<SentryRowTile> {
       ...widget.badges,
       ...widget.actions,
       if (widget.onTap != null)
-        Icon(
-          Icons.chevron_right_rounded,
-          size: 18,
-          color: _hover ? p.text : p.muted,
+        AnimatedPadding(
+          duration: SentryMotion.of(context, SentryMotion.short),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.only(right: _hover ? 0 : 3),
+          child: Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: _hover ? p.crimson : p.muted,
+          ),
         ),
     ];
 
@@ -1371,9 +1398,14 @@ class _SentryRowTileState extends State<SentryRowTile> {
       padding: widget.padding,
       decoration: BoxDecoration(
         color: _hover && widget.onTap != null
-            ? p.subtle.withValues(alpha: 0.65)
+            ? p.subtle.withValues(alpha: 0.72)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: _hover && widget.onTap != null
+              ? p.line.withValues(alpha: 0.8)
+              : Colors.transparent,
+        ),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
+import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/audit_models.dart';
 
@@ -17,8 +18,10 @@ class AuditScreen extends ConsumerStatefulWidget {
 }
 
 class _AuditScreenState extends ConsumerState<AuditScreen> {
+  static const int _pageSize = 25;
   String _searchQuery = '';
   String _roleFilter = 'all';
+  int _mockPage = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +88,10 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
                         prefixIcon: Icon(Icons.search_rounded),
                         isDense: true,
                       ),
-                      onChanged: (v) => setState(() => _searchQuery = v),
+                      onChanged: (v) => setState(() {
+                        _searchQuery = v;
+                        _mockPage = 0;
+                      }),
                     ),
                   );
                   final chips = Wrap(
@@ -102,7 +108,10 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
                           key: Key('audit_role_filter_$role'),
                           label: Text(role == 'all' ? 'All roles' : role),
                           selected: _roleFilter == role,
-                          onSelected: (_) => setState(() => _roleFilter = role),
+                          onSelected: (_) => setState(() {
+                            _roleFilter = role;
+                            _mockPage = 0;
+                          }),
                         ),
                     ],
                   );
@@ -141,10 +150,53 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
                       'Audit entries appear automatically as operators act on campus resources.',
                 )
               else
-                for (var i = 0; i < filtered.length; i++) ...[
-                  if (i > 0) Divider(color: p.line, height: 1),
-                  _buildLogRow(context, p, filtered[i]),
-                ],
+                Builder(builder: (context) {
+                  final total = filtered.length;
+                  final totalPages =
+                      total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+                  final safePage = _mockPage.clamp(0, totalPages - 1);
+                  final pageLogs = filtered
+                      .skip(safePage * _pageSize)
+                      .take(_pageSize)
+                      .toList();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < pageLogs.length; i++) ...[
+                        if (i > 0) Divider(color: p.line, height: 1),
+                        _buildLogRow(context, p, pageLogs[i]),
+                      ],
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${safePage * _pageSize + 1}–${((safePage + 1) * _pageSize).clamp(0, total)} of $total · Page ${safePage + 1} of $totalPages',
+                            style: SentryTheme.mono(
+                                fontSize: 12, color: p.muted),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Previous page',
+                            onPressed: safePage == 0
+                                ? null
+                                : () =>
+                                    setState(() => _mockPage = safePage - 1),
+                            icon: const Icon(Icons.chevron_left),
+                          ),
+                          IconButton(
+                            tooltip: 'Next page',
+                            onPressed: (safePage + 1) >= totalPages
+                                ? null
+                                : () =>
+                                    setState(() => _mockPage = safePage + 1),
+                            icon: const Icon(Icons.chevron_right),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                }),
             ],
           ),
         ),

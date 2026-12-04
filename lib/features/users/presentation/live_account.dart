@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
+import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
@@ -17,6 +18,8 @@ class LiveAccount extends ConsumerStatefulWidget {
 
 class _LiveAccountState extends ConsumerState<LiveAccount> {
   AdminUserDto? account;
+  List<AdminVehicleDto> vehicles = const [];
+  AdminUserFaceSummaryDto? faceSummary;
   bool busy = true;
   String? message;
   @override
@@ -30,9 +33,31 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
       final result = widget.guest
           ? await ref.read(adminGuestsRepositoryProvider).getGuest(widget.id)
           : await ref.read(adminUsersRepositoryProvider).getUser(widget.id);
+      List<AdminVehicleDto> loadedVehicles = const [];
+      AdminUserFaceSummaryDto? loadedFace;
+      if (!widget.guest && result.ok && result.data != null) {
+        try {
+          final vehRes = await ref
+              .read(adminVehiclesRfidRepositoryProvider)
+              .listVehicles(ownerUserId: widget.id, limit: 25);
+          if (vehRes.ok && vehRes.data != null) {
+            loadedVehicles = vehRes.data!.vehicles;
+          }
+        } catch (_) {}
+        try {
+          final faceRes = await ref
+              .read(adminUsersRepositoryProvider)
+              .getUserFace(widget.id);
+          if (faceRes.ok && faceRes.data != null) {
+            loadedFace = faceRes.data;
+          }
+        } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           account = result.data;
+          vehicles = loadedVehicles;
+          faceSummary = loadedFace;
           message = result.error?.message;
           busy = false;
         });
@@ -139,6 +164,44 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
         KeyValueRow(label: 'Email', value: a.email ?? 'Unavailable'),
         KeyValueRow(label: 'Role', value: a.role),
         KeyValueRow(label: 'Status', value: a.status ?? 'Unknown'),
+        if (!widget.guest && faceSummary != null)
+          KeyValueRow(
+            label: 'Face enrollment',
+            value: faceSummary!.status,
+            mono: true,
+          ),
+        if (!widget.guest && vehicles.isNotEmpty) ...[
+          const Divider(height: 20),
+          const SectionHeader(title: 'Vehicles'),
+          const SizedBox(height: 8),
+          for (final v in vehicles)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  PlateBadge(
+                    plateText: v.plate,
+                    rfidUid: v.plate == null ? v.displayCode : null,
+                    isCompact: true,
+                    fixedWidth: 130,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${v.displayCode} · ${v.vehicleType}',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                  StatusPill(
+                    label: v.status,
+                    tone: v.status == 'approved'
+                        ? PillTone.ok
+                        : PillTone.warn,
+                  ),
+                ],
+              ),
+            ),
+        ],
         const Divider(height: 24),
         Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
           if (!widget.guest)

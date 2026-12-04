@@ -219,91 +219,112 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
                 else ...[
                   for (var i = 0; i < d.vehicles.length; i++) ...[
                     if (i > 0) Divider(color: p.line, height: 1),
-                    SentryRowTile(
-                      leading: PlateBadge(
-                        plateText: d.vehicles[i].plate ?? d.vehicles[i].displayCode,
-                        isCompact: true,
-                      ),
-                      title: d.vehicles[i].plate ?? d.vehicles[i].displayCode,
-                      subtitle: d.vehicles[i].vehicleType,
-                      badges: [
-                        StatusPill(
-                          label: d.vehicles[i].status,
-                          tone: d.vehicles[i].status == 'approved'
-                              ? PillTone.ok
-                              : d.vehicles[i].status == 'rejected'
-                                  ? PillTone.err
-                                  : PillTone.warn,
+                    Builder(builder: (context) {
+                      final v = d.vehicles[i];
+                      final details = [
+                        v.vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car',
+                        if (v.make != null && v.make!.trim().isNotEmpty)
+                          v.make!.trim(),
+                        if (v.model != null && v.model!.trim().isNotEmpty)
+                          v.model!.trim(),
+                        if (v.color != null && v.color!.trim().isNotEmpty)
+                          v.color!.trim(),
+                      ].join(' · ');
+                      return SentryRowTile(
+                        leading: PlateBadge(
+                          plateText: v.plate,
+                          rfidUid: v.plate == null ? v.displayCode : null,
+                          isCompact: true,
+                          fixedWidth: 130,
                         ),
-                      ],
-                      actions: [
-                        _menu(
-                          widget.tab == 1
-                              ? ['Approve', 'Reject']
-                              : [
-                                  'Edit vehicle',
-                                  'Transfer vehicle',
-                                  'Deactivate vehicle',
-                                ],
-                          (a) => _open(a, vehicle: d.vehicles[i]),
-                        ),
-                      ],
-                    ),
+                        title: (v.ownerName != null &&
+                                v.ownerName!.trim().isNotEmpty)
+                            ? v.ownerName!
+                            : v.displayCode,
+                        subtitle: details,
+                        badges: [
+                          StatusPill(
+                            label: v.status,
+                            tone: v.status == 'approved'
+                                ? PillTone.ok
+                                : v.status == 'rejected'
+                                    ? PillTone.err
+                                    : PillTone.warn,
+                          ),
+                        ],
+                        actions: [
+                          _menu(
+                            widget.tab == 1
+                                ? ['Approve', 'Reject']
+                                : [
+                                    'Edit vehicle',
+                                    'Transfer vehicle',
+                                    'Deactivate vehicle',
+                                  ],
+                            (a) => _open(a, vehicle: v),
+                          ),
+                        ],
+                      );
+                    }),
                   ],
                   for (var i = 0; i < d.tags.length; i++) ...[
                     if (i > 0) Divider(color: p.line, height: 1),
-                    SentryRowTile(
-                      leading: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: p.subtle,
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: p.line),
+                    Builder(builder: (context) {
+                      final t = d.tags[i];
+                      final tagTitle = (t.holderName != null &&
+                              t.holderName!.trim().isNotEmpty)
+                          ? t.holderName!
+                          : (t.universityId ?? t.rfidUid);
+                      final tagSubtitle = [
+                        t.rfidUid,
+                        if (t.vehicleDisplayCode != null &&
+                            t.vehicleDisplayCode!.trim().isNotEmpty)
+                          t.vehicleDisplayCode!,
+                        if (t.tagRef != null && t.tagRef!.trim().isNotEmpty)
+                          t.tagRef!,
+                      ].join(' · ');
+                      return SentryRowTile(
+                        leading: PlateBadge(
+                          plateText: t.vehiclePlate,
+                          rfidUid: t.rfidUid,
+                          isCompact: true,
+                          fixedWidth: 130,
                         ),
-                        child: Icon(
-                          Icons.nfc_rounded,
-                          size: 18,
-                          color: d.tags[i].status == 'active'
-                              ? p.crimson
-                              : p.muted,
-                        ),
-                      ),
-                      title: d.tags[i].rfidUid,
-                      subtitle: d.tags[i].vehiclePlate ?? d.tags[i].tagRef,
-                      badges: [
-                        StatusPill(
-                          label: d.tags[i].status,
-                          tone: d.tags[i].status == 'active'
-                              ? PillTone.ok
-                              : d.tags[i].status == 'deactivated'
-                                  ? PillTone.err
-                                  : PillTone.neutral,
-                        ),
-                      ],
-                      actions: [
-                        _menu(
-                          [
-                            'Assign tag',
-                            'Link vehicle',
-                            if (d.tags[i].status != 'active') 'Activate tag',
-                            'Replace tag',
-                            'Deactivate tag',
-                            'Tag activity',
-                          ],
-                          (a) {
-                            final tag = d.tags[i];
-                            if (a == 'Activate tag') {
-                              _activateTag(tag);
-                            } else if (a == 'Tag activity') {
-                              _openTagActivity(tag);
-                            } else {
-                              _open(a, tag: tag);
-                            }
-                          },
-                        ),
-                      ],
-                    ),
+                        title: tagTitle,
+                        subtitle: tagSubtitle,
+                        badges: [
+                          StatusPill(
+                            label: t.status,
+                            tone: t.status == 'active'
+                                ? PillTone.ok
+                                : t.status == 'deactivated'
+                                    ? PillTone.err
+                                    : PillTone.neutral,
+                          ),
+                        ],
+                        actions: [
+                          _menu(
+                            [
+                              'Assign tag',
+                              'Link vehicle',
+                              if (t.status != 'active') 'Activate tag',
+                              'Replace tag',
+                              'Deactivate tag',
+                              'Tag activity',
+                            ],
+                            (a) {
+                              if (a == 'Activate tag') {
+                                _activateTag(t);
+                              } else if (a == 'Tag activity') {
+                                _openTagActivity(t);
+                              } else {
+                                _open(a, tag: t);
+                              }
+                            },
+                          ),
+                        ],
+                      );
+                    }),
                   ],
                 ],
                 const SizedBox(height: 12),

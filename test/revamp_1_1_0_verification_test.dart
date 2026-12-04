@@ -3,6 +3,7 @@ import 'package:campus_parking_desktop/app/providers.dart';
 import 'package:campus_parking_desktop/core/config/app_config.dart';
 import 'package:campus_parking_desktop/core/config/roster_mode.dart';
 import 'package:campus_parking_desktop/core/network/secure_session_store.dart';
+import 'package:campus_parking_desktop/core/widgets/plate_badge.dart';
 import 'package:campus_parking_desktop/core/widgets/ui/sentry_ui.dart';
 import 'package:campus_parking_desktop/features/parking_management/presentation/lot_blueprint_canvas.dart';
 import 'package:campus_parking_desktop/shared/fixtures/synthetic_fixtures.dart';
@@ -332,6 +333,15 @@ void main() {
 
       await tester.tap(find.byKey(const Key('persona_admin_chip')));
       await tester.pump();
+
+      // Login screen uses vertical stack: branding above sign-in fields
+      expect(
+        tester.getTopLeft(find.byKey(const Key('login_logo_hero'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('login_username_field'))).dy,
+        ),
+      );
+
       await tester.tap(find.byKey(const Key('login_submit_button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 280));
@@ -342,10 +352,11 @@ void main() {
         }
       }
 
-      // Overview tactical lot inspection embeds visual LotBlueprintCanvas quick-view
+      // Overview tactical lot inspection opens anchored popover with LotBlueprintCanvas
       await tester.tap(find.byKey(const Key('tactical_lot_B1')));
       await settle();
       expect(find.byType(LotBlueprintCanvas), findsOneWidget);
+      expect(find.byTooltip('Close (Esc)'), findsOneWidget);
       expect(find.textContaining('Bay details'), findsNothing);
       final openFullMapBtn =
           find.byKey(const Key('overview_drawer_open_full_map_btn'));
@@ -366,9 +377,20 @@ void main() {
       await settle();
       expect(find.byKey(const Key('parking_tab_B1')), findsOneWidget);
 
-      // Users, Vehicles & RFID, Guests, and Monitoring switch sub-views from sidebar without SegmentTabs
+      // Single-accordion sidebar collapses previous submenus when switching tabs
+      await tester.ensureVisible(find.byKey(const Key('nav_tab_users')));
+      await tester.tap(find.byKey(const Key('nav_tab_users')));
+      await settle();
+      expect(find.byKey(const Key('users_subtab_0')), findsOneWidget);
+      expect(find.byKey(const Key('parking_subtab_map')), findsNothing);
+      expect(find.textContaining('Page 1 of'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('users_subtab_2')));
+      await tester.tap(find.byKey(const Key('users_subtab_2')));
+      await settle();
+      expect(find.byType(SegmentTabs), findsNothing);
+
       for (final pair in const [
-        ('nav_tab_users', 'users_subtab_2'),
         ('nav_tab_vehiclesRfid', 'vehicles_rfid_subtab_1'),
         ('nav_tab_guests', 'guests_subtab_1'),
         ('nav_tab_monitoring', 'monitoring_subtab_4'),
@@ -388,6 +410,47 @@ void main() {
           findsNothing,
         );
       }
+
+      // Leaving expandable tab to Overview collapses all submenus cleanly
+      await tester.ensureVisible(find.byKey(const Key('nav_tab_dashboard')));
+      await tester.tap(find.byKey(const Key('nav_tab_dashboard')));
+      await settle();
+      expect(find.byKey(const Key('monitoring_subtab_4')), findsNothing);
+    });
+
+    testWidgets('Fixed-width PlateBadge keeps NJM3470 and 797OPW columns aligned',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PlateBadge(
+                  key: Key('plate_long'),
+                  plateText: 'NJM3470',
+                  isCompact: true,
+                  fixedWidth: 130,
+                ),
+                PlateBadge(
+                  key: Key('plate_short'),
+                  plateText: '797OPW',
+                  isCompact: true,
+                  fixedWidth: 130,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('plate_long'))).width,
+        equals(130.0),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('plate_short'))).width,
+        equals(130.0),
+      );
     });
   });
 }

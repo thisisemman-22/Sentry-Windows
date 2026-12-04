@@ -5,7 +5,9 @@ import '../../../core/motion/motion.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
+import '../../../core/widgets/ui/record_inspector.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
+import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../../shared/models/device_models.dart';
 
 /// View 7: `Devices` — calm health list for cameras, RFID readers, and gate
@@ -159,22 +161,79 @@ class DeviceMonitoringScreen extends ConsumerWidget {
           const SectionHeader(title: 'Device summary'),
           const SizedBox(height: 8),
           KeyValueRow(label: 'Location', value: dev.locationLabel),
-          KeyValueRow(label: 'Type', value: dev.deviceType),
           KeyValueRow(
-            label: 'Version',
-            value: dev.softwareVersion,
-            mono: true,
+            label: 'Type',
+            value: dev.deviceType,
           ),
-          KeyValueRow(
-            label: 'Uptime',
-            value: ManilaTime.formatDuration(
-              Duration(seconds: dev.uptimeSeconds),
+          if (dev.softwareVersion.trim().isNotEmpty)
+            KeyValueRow(
+              label: 'Version',
+              value: dev.softwareVersion,
+              mono: true,
             ),
-            mono: true,
-          ),
+          if (dev.uptimeSeconds > 0)
+            KeyValueRow(
+              label: 'Uptime',
+              value: ManilaTime.formatDuration(
+                Duration(seconds: dev.uptimeSeconds),
+              ),
+              mono: true,
+            ),
           KeyValueRow(
             label: 'Last seen',
             value: ManilaTime.formatDateTime(dev.lastReceivedAtUtc),
+          ),
+          Consumer(
+            builder: (ctx, ref, _) {
+              if (!ref.watch(appConfigProvider).isReal) {
+                return const SizedBox.shrink();
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 16),
+                  const SectionHeader(title: 'Recent heartbeats & events'),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final repo = ref.read(adminMonitoringRepositoryProvider);
+                      showRecordInspector<AdminSystemDeviceDto>(
+                        ctx,
+                        title: '${dev.producerId} · Live telemetry',
+                        load: () => repo.getSystemDevice(dev.producerId),
+                        content: (innerCtx, d) {
+                          final rawHb = d.extra['heartbeats'];
+                          final hbs = rawHb is List
+                              ? rawHb
+                                  .whereType<Map>()
+                                  .map(Map<String, dynamic>.from)
+                                  .toList()
+                              : const <Map<String, dynamic>>[];
+                          return recordList(
+                            hbs.map(
+                              (hb) => SentryRowTile(
+                                title: (hb['status'] ?? 'heartbeat').toString(),
+                                subtitle: [
+                                  if (hb['occurred_at'] != null)
+                                    hb['occurred_at'].toString(),
+                                  if (hb['firmware_version'] != null)
+                                    'fw ${hb['firmware_version']}',
+                                  if (hb['last_error_code'] != null)
+                                    hb['last_error_code'].toString(),
+                                ].join(' · '),
+                              ),
+                            ),
+                            empty: 'No recent heartbeats.',
+                          );
+                        },
+                      );
+                    },
+                    icon: const Icon(Icons.sensors_rounded, size: 17),
+                    label: const Text('Inspect telemetry history'),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),

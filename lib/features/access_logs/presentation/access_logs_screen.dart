@@ -241,6 +241,7 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                   leading: PlateBadge(
                     plateText: vf?.plateDisplay(sysState.rosterMode),
                     rfidUid: vf?.rfidUid,
+                    fixedWidth: 130,
                   ),
                   title: pf?.displayName(sysState.rosterMode) ?? visit.userCode,
                   subtitle:
@@ -372,6 +373,7 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                   plateText: att.plateText,
                   rfidUid: att.rfidUid,
                   isCompact: true,
+                  fixedWidth: 130,
                 ),
                 title: _plainAttemptSummary(att),
                 subtitle:

@@ -928,7 +928,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
   }
 }
 
-class _BlueprintSlotTile extends StatelessWidget {
+class _BlueprintSlotTile extends StatefulWidget {
   final SpaceDto space;
   final double width;
   final double height;
@@ -950,7 +950,22 @@ class _BlueprintSlotTile extends StatelessWidget {
   });
 
   @override
+  State<_BlueprintSlotTile> createState() => _BlueprintSlotTileState();
+}
+
+class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
+    final space = widget.space;
+    final width = widget.width;
+    final height = widget.height;
+    final selected = widget.selected;
+    final awaitingTelemetry = widget.awaitingTelemetry;
+    final verticalBay = widget.verticalBay;
+    final compactMoto = widget.compactMoto;
+    final onTap = widget.onTap;
     final p = SentryPalette.of(context);
     final isMoto = space.compatibility == 'motorcycle_only';
     final isPwd = space.isAccessiblePwd;
@@ -1018,10 +1033,13 @@ class _BlueprintSlotTile extends StatelessWidget {
     if (selected) {
       borderColor = selectedRingColor;
       borderWidth = 2.2;
+    } else if (_hover && !awaitingTelemetry) {
+      borderColor = SentryColors.crimsonHover;
+      borderWidth = 1.9;
     }
 
     final core = AnimatedContainer(
-      duration: SentryMotion.of(context, const Duration(milliseconds: 180)),
+      duration: SentryMotion.of(context, const Duration(milliseconds: 160)),
       curve: Curves.easeOutCubic,
       width: width,
       height: height,
@@ -1037,7 +1055,15 @@ class _BlueprintSlotTile extends StatelessWidget {
                   spreadRadius: 0.5,
                 ),
               ]
-            : null,
+            : (_hover && !awaitingTelemetry
+                ? [
+                    BoxShadow(
+                      color: selectedRingColor.withValues(alpha: 0.14),
+                      blurRadius: 8,
+                      spreadRadius: 0.25,
+                    ),
+                  ]
+                : null),
       ),
       clipBehavior: Clip.antiAlias,
       child: compactMoto
@@ -1255,13 +1281,29 @@ class _BlueprintSlotTile extends StatelessWidget {
       );
     }
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: Key('bay_card_${space.spaceCode}'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(compactMoto ? 6 : 8),
-        child: core,
+    return Tooltip(
+      message:
+          '${space.spaceCode} · $statusShort${space.assignedVehicleCode != null ? ' · ${space.assignedVehicleCode}' : ''}',
+      waitDuration: const Duration(milliseconds: 450),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: AnimatedScale(
+          scale: _hover && !selected ? 1.04 : 1.0,
+          duration:
+              SentryMotion.of(context, const Duration(milliseconds: 140)),
+          curve: Curves.easeOutCubic,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: Key('bay_card_${space.spaceCode}'),
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(compactMoto ? 6 : 8),
+              child: core,
+            ),
+          ),
+        ),
       ),
     );
   }

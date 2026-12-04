@@ -18,6 +18,7 @@ class AdminVehiclesRfidRepository {
   Future<ApiEnvelope<AdminVehiclesListDto>> listVehicles({
     String? status,
     String? vehicleType,
+    String? ownerUserId,
     String? q,
     int? limit,
     int? offset,
@@ -28,6 +29,8 @@ class AdminVehiclesRfidRepository {
         if (status != null && status.isNotEmpty) 'status': status,
         if (vehicleType != null && vehicleType.isNotEmpty)
           'vehicle_type': vehicleType,
+        if (ownerUserId != null && ownerUserId.isNotEmpty)
+          'owner_user_id': ownerUserId,
         if (q != null && q.isNotEmpty) 'q': q,
         if (limit != null) 'limit': limit,
         if (offset != null) 'offset': offset,

@@ -258,20 +258,30 @@ class _Sidebar extends ConsumerStatefulWidget {
 }
 
 class _SidebarState extends ConsumerState<_Sidebar> {
-  final Set<DesktopNavTab> _expandedTabs = <DesktopNavTab>{};
+  DesktopNavTab? _expandedTab;
+  DesktopNavTab? _hoveredTab;
+  Timer? _hoverTimer;
 
   @override
   void initState() {
     super.initState();
-    _expandedTabs.add(widget.activeTab);
+    _expandedTab = widget.activeTab;
   }
 
   @override
   void didUpdateWidget(covariant _Sidebar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.activeTab != widget.activeTab) {
-      _expandedTabs.add(widget.activeTab);
+      _hoverTimer?.cancel();
+      _hoveredTab = null;
+      _expandedTab = widget.activeTab;
     }
+  }
+
+  @override
+  void dispose() {
+    _hoverTimer?.cancel();
+    super.dispose();
   }
 
   static bool _hasSubmenu(DesktopNavTab tab, UserRole role) {
@@ -296,7 +306,6 @@ class _SidebarState extends ConsumerState<_Sidebar> {
       );
 
   Widget _buildRail(BuildContext context) {
-    final p = SentryPalette.of(context);
     final authState = ref.watch(authControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
     final profile = authState.profile;
@@ -311,21 +320,47 @@ class _SidebarState extends ConsumerState<_Sidebar> {
     final collapsed = widget.collapsed;
     final activeTab = widget.activeTab;
     final width = collapsed ? 72.0 : 230.0;
-    final railColor = themeMode == ThemeMode.dark
-        ? const Color(0xff151518)
-        : const Color(0xff292a2d);
+    final isDark = themeMode == ThemeMode.dark;
+    final railGradient = isDark
+        ? const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF280B12),
+              Color(0xFF17080C),
+              Color(0xFF0E080A),
+            ],
+          )
+        : const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF9F1028),
+              Color(0xFF7B0A1D),
+              Color(0xFF540714),
+            ],
+          );
+    final railBorderColor = isDark
+        ? SentryColors.crimson.withValues(alpha: 0.30)
+        : const Color(0xFF430510);
+
+    final effectiveExpanded = _hoveredTab ?? _expandedTab;
 
     void selectSubItem({
       required DesktopNavTab parent,
       required VoidCallback applyState,
     }) {
+      _hoverTimer?.cancel();
       applyState();
-      _expandedTabs.add(parent);
+      setState(() {
+        _hoveredTab = null;
+        _expandedTab = parent;
+      });
       widget.onSelect(parent);
     }
 
     List<Widget> buildSubmenuItems(DesktopNavTab tab) {
-      if (collapsed || !profile.role.isAdmin || !_expandedTabs.contains(tab)) {
+      if (collapsed || !profile.role.isAdmin) {
         return const [];
       }
       final usersSub = ref.watch(usersSubTabProvider);
@@ -462,8 +497,8 @@ class _SidebarState extends ConsumerState<_Sidebar> {
       margin: EdgeInsets.zero,
       width: width,
       decoration: BoxDecoration(
-        color: railColor,
-        border: Border(right: BorderSide(color: p.line)),
+        gradient: railGradient,
+        border: Border(right: BorderSide(color: railBorderColor)),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.zero,
@@ -497,8 +532,9 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                               'Alangilan campus',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: SentryTheme.eyebrow(color: p.muted)
-                                  .copyWith(fontSize: 9.5),
+                              style: SentryTheme.eyebrow(
+                                color: Colors.white.withValues(alpha: 0.72),
+                              ).copyWith(fontSize: 9.5),
                             ),
                           ],
                         ),
@@ -508,98 +544,147 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                 ),
               ),
 
-              // Navigation
+              // Navigation with fluid single-accordion collapse & hover-to-peek
               Expanded(
                 child: FocusTraversalGroup(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < visibleTabs.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 2),
-                          Builder(builder: (context) {
-                            final tab = visibleTabs[i];
-                            final hasSub = _hasSubmenu(tab, profile.role);
-                            final expanded =
-                                hasSub && _expandedTabs.contains(tab);
-                            final subWidgets = buildSubmenuItems(tab);
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _NavItem(
-                                  key: Key('nav_tab_${tab.name}'),
-                                  tab: tab,
-                                  shortcutNumber: i + 1,
-                                  selected: tab == activeTab,
-                                  collapsed: collapsed,
-                                  locked: false,
-                                  hasSubmenu: hasSub,
-                                  submenuExpanded: expanded,
-                                  badge: switch (tab) {
-                                    DesktopNavTab.monitoring =>
-                                      kpis.activeHoldsAwaitingPassageCount +
+                  child: MouseRegion(
+                    onExit: (_) {
+                      _hoverTimer?.cancel();
+                      if (_hoveredTab != null && mounted) {
+                        setState(() => _hoveredTab = null);
+                      }
+                    },
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < visibleTabs.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 2),
+                            Builder(builder: (context) {
+                              final tab = visibleTabs[i];
+                              final hasSub = _hasSubmenu(tab, profile.role);
+                              final expanded = hasSub &&
+                                  !collapsed &&
+                                  effectiveExpanded == tab;
+                              final subWidgets =
+                                  hasSub ? buildSubmenuItems(tab) : const <Widget>[];
+                              return MouseRegion(
+                                onEnter: (_) {
+                                  if (collapsed || !hasSub) return;
+                                  _hoverTimer?.cancel();
+                                  if (effectiveExpanded == tab) return;
+                                  _hoverTimer = Timer(
+                                    const Duration(milliseconds: 150),
+                                    () {
+                                      if (mounted) {
+                                        setState(() => _hoveredTab = tab);
+                                      }
+                                    },
+                                  );
+                                },
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    _NavItem(
+                                      key: Key('nav_tab_${tab.name}'),
+                                      tab: tab,
+                                      shortcutNumber: i + 1,
+                                      selected: tab == activeTab,
+                                      collapsed: collapsed,
+                                      locked: false,
+                                      hasSubmenu: hasSub,
+                                      submenuExpanded: expanded,
+                                      badge: switch (tab) {
+                                        DesktopNavTab.monitoring =>
+                                          kpis.activeHoldsAwaitingPassageCount +
+                                              kpis.pendingGuardReviewsCount,
+                                        DesktopNavTab.guardReviewQueue =>
                                           kpis.pendingGuardReviewsCount,
-                                    DesktopNavTab.guardReviewQueue =>
-                                      kpis.pendingGuardReviewsCount,
-                                    DesktopNavTab.guardOverdueGuests =>
-                                      overdueGuestCount,
-                                    _ => 0,
-                                  },
-                                  badgeTone: tab ==
-                                          DesktopNavTab.guardOverdueGuests
-                                      ? PillTone.warn
-                                      : (kpis.pendingGuardReviewsCount > 0
-                                          ? PillTone.err
-                                          : PillTone.warn),
-                                  onTap: () {
-                                    if (activeTab == tab &&
-                                        hasSub &&
-                                        !collapsed) {
-                                      setState(() {
-                                        if (_expandedTabs.contains(tab)) {
-                                          _expandedTabs.remove(tab);
-                                        } else {
-                                          _expandedTabs.add(tab);
+                                        DesktopNavTab.guardOverdueGuests =>
+                                          overdueGuestCount,
+                                        _ => 0,
+                                      },
+                                      badgeTone: tab ==
+                                              DesktopNavTab.guardOverdueGuests
+                                          ? PillTone.warn
+                                          : (kpis.pendingGuardReviewsCount > 0
+                                              ? PillTone.err
+                                              : PillTone.warn),
+                                      onTap: () {
+                                        _hoverTimer?.cancel();
+                                        if (activeTab == tab &&
+                                            hasSub &&
+                                            !collapsed) {
+                                          setState(() {
+                                            _hoveredTab = null;
+                                            _expandedTab =
+                                                _expandedTab == tab ? null : tab;
+                                          });
+                                          return;
                                         }
-                                      });
-                                      return;
-                                    }
-                                    if (hasSub) {
-                                      setState(() => _expandedTabs.add(tab));
-                                    }
-                                    widget.onSelect(tab);
-                                  },
-                                ),
-                                if (subWidgets.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      left: 20,
-                                      top: 2,
-                                      bottom: 6,
+                                        setState(() {
+                                          _hoveredTab = null;
+                                          _expandedTab = hasSub ? tab : null;
+                                        });
+                                        widget.onSelect(tab);
+                                      },
                                     ),
-                                    child: Container(
-                                      padding: const EdgeInsets.only(left: 10),
-                                      decoration: BoxDecoration(
-                                        border: Border(
-                                          left: BorderSide(
-                                            color: p.line,
-                                            width: 1.5,
+                                    if (hasSub &&
+                                        expanded &&
+                                        subWidgets.isNotEmpty)
+                                      TweenAnimationBuilder<double>(
+                                        key: ValueKey('submenu_${tab.name}'),
+                                        tween:
+                                            Tween<double>(begin: 0.0, end: 1.0),
+                                        duration: SentryMotion.of(
+                                          context,
+                                          const Duration(milliseconds: 170),
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        builder: (context, t, child) =>
+                                            Opacity(
+                                          opacity: (0.25 + 0.75 * t)
+                                              .clamp(0.0, 1.0),
+                                          child: Transform.translate(
+                                            offset: Offset(0, -6 * (1 - t)),
+                                            child: child,
+                                          ),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 20,
+                                            top: 2,
+                                            bottom: 6,
+                                          ),
+                                          child: Container(
+                                            padding: const EdgeInsets.only(
+                                              left: 10,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              border: Border(
+                                                left: BorderSide(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.24),
+                                                  width: 1.5,
+                                                ),
+                                              ),
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: subWidgets,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: subWidgets,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          }),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -628,7 +713,7 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                                   ? Icons.light_mode_outlined
                                   : Icons.dark_mode_outlined,
                               size: 19,
-                              color: p.slate,
+                              color: Colors.white.withValues(alpha: 0.88),
                             ),
                           ),
                           if (widget.floating)
@@ -643,8 +728,10 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                                 duration: SentryMotion.of(
                                     context, SentryMotion.medium),
                                 curve: SentryMotion.emphasized,
-                                child: const Icon(
-                                    Icons.keyboard_double_arrow_left_rounded),
+                                child: Icon(
+                                  Icons.keyboard_double_arrow_left_rounded,
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
                               ),
                             ),
                         ],
@@ -673,9 +760,13 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 8),
                                       decoration: BoxDecoration(
-                                        color: p.subtle,
+                                        color: Colors.white
+                                            .withValues(alpha: 0.11),
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: p.line),
+                                        border: Border.all(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.18),
+                                        ),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -697,7 +788,7 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                                                   : Icons.dark_mode_outlined,
                                               key: ValueKey(themeMode),
                                               size: 17,
-                                              color: p.slate,
+                                              color: Colors.white,
                                             ),
                                           ),
                                           const SizedBox(width: 8),
@@ -708,10 +799,10 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                                                   : 'Light mode',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
+                                              style: const TextStyle(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w600,
-                                                color: p.text,
+                                                color: Colors.white,
                                               ),
                                             ),
                                           ),
@@ -736,8 +827,10 @@ class _SidebarState extends ConsumerState<_Sidebar> {
                                 duration: SentryMotion.of(
                                     context, SentryMotion.medium),
                                 curve: SentryMotion.emphasized,
-                                child: const Icon(
-                                    Icons.keyboard_double_arrow_left_rounded),
+                                child: Icon(
+                                  Icons.keyboard_double_arrow_left_rounded,
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
                               ),
                             ),
                           ],
@@ -921,8 +1014,12 @@ class _NavItemState extends State<_NavItem> {
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
     final sel = widget.selected;
-    final iconColor = sel ? Colors.white : (_hover ? p.text : p.slate);
-    final textColor = sel ? p.text : (_hover ? p.text : p.slate);
+    final iconColor = sel
+        ? Colors.white
+        : (_hover ? Colors.white : Colors.white.withValues(alpha: 0.80));
+    final textColor = sel
+        ? Colors.white
+        : (_hover ? Colors.white : Colors.white.withValues(alpha: 0.86));
     final shortcut = 'Ctrl+${widget.shortcutNumber}';
     final t = ToneColors.of(context, widget.badgeTone);
 
@@ -934,7 +1031,7 @@ class _NavItemState extends State<_NavItem> {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             constraints: const BoxConstraints(minWidth: 24),
             decoration: BoxDecoration(
-              color: sel ? SentryColors.crimson : t.solid,
+              color: sel ? Colors.white.withValues(alpha: 0.24) : t.solid,
               borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
@@ -964,23 +1061,28 @@ class _NavItemState extends State<_NavItem> {
           child: InkWell(
             onTap: widget.onTap,
             borderRadius: BorderRadius.circular(14),
-            focusColor: p.crimson.withValues(alpha: 0.14),
+            focusColor: Colors.white.withValues(alpha: 0.16),
             child: AnimatedContainer(
               duration:
                   SentryMotion.of(context, const Duration(milliseconds: 180)),
               curve: Curves.easeOutCubic,
               height: 42,
-              padding:
-                  EdgeInsets.symmetric(horizontal: widget.collapsed ? 0 : 12),
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.collapsed ? 0 : (_hover && !sel ? 14 : 12),
+              ),
               decoration: BoxDecoration(
                 color: sel
-                    ? SentryColors.crimson.withValues(alpha: 0.22)
-                    : (_hover ? p.subtle : Colors.transparent),
+                    ? Colors.white.withValues(alpha: 0.20)
+                    : (_hover
+                        ? Colors.white.withValues(alpha: 0.11)
+                        : Colors.transparent),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: sel
-                      ? SentryColors.crimson.withValues(alpha: 0.42)
-                      : Colors.transparent,
+                      ? Colors.white.withValues(alpha: 0.30)
+                      : (_hover
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.transparent),
                 ),
               ),
               child: widget.collapsed
@@ -1011,13 +1113,13 @@ class _NavItemState extends State<_NavItem> {
                           duration: SentryMotion.of(
                               context, const Duration(milliseconds: 180)),
                           width: 3,
-                          height: sel ? 20 : 0,
+                          height: sel ? 20 : (_hover ? 12 : 0),
                           decoration: BoxDecoration(
-                            color: SentryColors.crimson,
+                            color: Colors.white,
                             borderRadius: BorderRadius.circular(99),
                           ),
                         ),
-                        SizedBox(width: sel ? 9 : 12),
+                        SizedBox(width: (sel || _hover) ? 9 : 12),
                         Icon(sel ? widget.tab.selectedIcon : widget.tab.icon,
                             size: 19, color: iconColor),
                         const SizedBox(width: 11),
@@ -1048,7 +1150,7 @@ class _NavItemState extends State<_NavItem> {
                             child: Icon(
                               Icons.expand_more_rounded,
                               size: 16,
-                              color: textColor.withValues(alpha: 0.72),
+                              color: textColor.withValues(alpha: 0.80),
                             ),
                           ),
                         ],
@@ -1094,7 +1196,6 @@ class _NavSubItemState extends State<_NavSubItem> {
 
   @override
   Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
     final sel = widget.selected;
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
@@ -1110,22 +1211,51 @@ class _NavSubItemState extends State<_NavSubItem> {
             child: AnimatedContainer(
               duration:
                   SentryMotion.of(context, const Duration(milliseconds: 150)),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              curve: Curves.easeOutCubic,
+              padding: EdgeInsets.fromLTRB(
+                (_hover && !sel) ? 12 : 10,
+                7,
+                10,
+                7,
+              ),
               decoration: BoxDecoration(
                 color: sel
-                    ? SentryColors.crimson.withValues(alpha: 0.18)
-                    : (_hover ? p.subtle : Colors.transparent),
+                    ? Colors.white.withValues(alpha: 0.18)
+                    : (_hover
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.transparent),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(
-                widget.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                  color: sel ? Colors.white : (_hover ? p.text : p.slate),
-                ),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: SentryMotion.of(
+                        context, const Duration(milliseconds: 150)),
+                    width: sel ? 5 : (_hover ? 4 : 0),
+                    height: sel ? 5 : (_hover ? 4 : 0),
+                    margin: EdgeInsets.only(right: (sel || _hover) ? 8 : 0),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                        color: sel
+                            ? Colors.white
+                            : (_hover
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.78)),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1283,52 +1413,73 @@ class _OperatorChip extends ConsumerWidget {
         ],
         builder: (context, controller, _) => Tooltip(
           message: '${profile.fullName} · ${_roleLabel()}',
-          child: Material(
-            color: p.subtle,
-            borderRadius: BorderRadius.circular(18),
-            child: InkWell(
-              key: const Key('operator_account_menu_button'),
-              borderRadius: BorderRadius.circular(18),
-              onTap: () =>
-                  controller.isOpen ? controller.close() : controller.open(),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: collapsed ? 8 : 10,
-                  vertical: collapsed ? 10 : 8,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Material(
+              color: Colors.white.withValues(alpha: 0.11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.18),
                 ),
-                child: collapsed
-                    ? Center(child: avatar)
-                    : Row(
-                        children: [
-                          avatar,
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  profile.fullName,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                                Text(
-                                  _roleLabel(),
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
+              ),
+              child: InkWell(
+                key: const Key('operator_account_menu_button'),
+                borderRadius: BorderRadius.circular(18),
+                hoverColor: Colors.white.withValues(alpha: 0.10),
+                onTap: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: collapsed ? 8 : 10,
+                    vertical: collapsed ? 10 : 8,
+                  ),
+                  child: collapsed
+                      ? Center(child: avatar)
+                      : Row(
+                          children: [
+                            avatar,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    profile.fullName,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(color: Colors.white),
+                                  ),
+                                  Text(
+                                    _roleLabel(),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.74),
+                                        ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(Icons.unfold_more_rounded,
-                              size: 18, color: p.muted),
-                        ],
-                      ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.unfold_more_rounded,
+                              size: 18,
+                              color: Colors.white.withValues(alpha: 0.78),
+                            ),
+                          ],
+                        ),
+                ),
               ),
             ),
           ),

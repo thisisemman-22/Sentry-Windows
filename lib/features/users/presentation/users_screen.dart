@@ -70,6 +70,7 @@ class UsersScreen extends ConsumerStatefulWidget {
 }
 
 class _UsersScreenState extends ConsumerState<UsersScreen> {
+  static const int _pageSize = 25;
   String _search = '';
   int _page = 0;
   bool _filtersOpen = false;
@@ -561,79 +562,111 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 },
               ),
               const SizedBox(height: 18),
-              if (real && response?.valueOrNull != null)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+              Builder(builder: (context) {
+                final totalCount = real
+                    ? (response?.valueOrNull?.total ?? 0)
+                    : filtered.length;
+                final totalPages = totalCount == 0
+                    ? 1
+                    : (totalCount + _pageSize - 1) ~/ _pageSize;
+                final safePage = _page.clamp(0, totalPages - 1);
+                final start =
+                    totalCount == 0 ? 0 : safePage * _pageSize + 1;
+                final end = totalCount == 0
+                    ? 0
+                    : ((safePage + 1) * _pageSize).clamp(0, totalCount);
+                final visibleRows = real
+                    ? filtered
+                    : filtered
+                        .skip(safePage * _pageSize)
+                        .take(_pageSize)
+                        .toList();
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Page ${_page + 1} of ${((response!.valueOrNull!.total + 24) ~/ 25).clamp(1, 1 << 30)}',
-                      style: SentryTheme.mono(fontSize: 12.5, color: p.muted),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: 'Previous page',
-                      onPressed:
-                          _page == 0 ? null : () => setState(() => _page--),
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                    IconButton(
-                      tooltip: 'Next page',
-                      onPressed: (_page + 1) * 25 >= response.valueOrNull!.total
-                          ? null
-                          : () => setState(() => _page++),
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  ],
-                ),
-              if (response?.isLoading == true && response?.valueOrNull == null)
-                const LinearProgressIndicator()
-              else if (response?.hasError == true)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => ref.invalidate(_directoryPage(query)),
-                    child: const Text('Directory unavailable · Retry'),
-                  ),
-                )
-              else if (filtered.isEmpty)
-                const EmptyState(
-                  showBrandLogo: true,
-                  icon: Icons.people_outline_rounded,
-                  title: 'No registered users loaded',
-                  message:
-                      'User accounts appear here once synced with FastAPI.',
-                )
-              else
-                for (var i = 0; i < filtered.length; i++) ...[
-                  if (i > 0) Divider(color: p.line, height: 1),
-                  Builder(builder: (context) {
-                    final u = filtered[i];
-                    final status = opsCtrl.userStatusFor(u);
-                    return SentryRowTile(
-                      key: Key('user_row_${u.userCode}'),
-                      leading: MonogramAvatar(
-                        name: u.fullName,
-                        highlight: u.roleCode == 'administrator',
-                      ),
-                      title: u.fullName,
-                      subtitle:
-                          '${u.roleCode} · ${maskIdentifierForReport(u.email)}',
-                      badges: [
-                        StatusPill(
-                          label: status == 'first_login_required'
-                              ? 'First login required'
-                              : status,
-                          tone: status == 'active'
-                              ? PillTone.ok
-                              : status == 'suspended'
-                                  ? PillTone.err
-                                  : PillTone.warn,
+                    if (response?.isLoading == true &&
+                        response?.valueOrNull == null)
+                      const LinearProgressIndicator()
+                    else if (response?.hasError == true)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => ref.invalidate(_directoryPage(query)),
+                          child: const Text('Directory unavailable · Retry'),
+                        ),
+                      )
+                    else if (visibleRows.isEmpty)
+                      const EmptyState(
+                        showBrandLogo: true,
+                        icon: Icons.people_outline_rounded,
+                        title: 'No registered users loaded',
+                        message:
+                            'User accounts appear here once synced with FastAPI.',
+                      )
+                    else ...[
+                      for (var i = 0; i < visibleRows.length; i++) ...[
+                        if (i > 0) Divider(color: p.line, height: 1),
+                        Builder(builder: (context) {
+                          final u = visibleRows[i];
+                          final status = opsCtrl.userStatusFor(u);
+                          return SentryRowTile(
+                            key: Key('user_row_${u.userCode}'),
+                            leading: MonogramAvatar(
+                              name: u.fullName,
+                              highlight: u.roleCode == 'administrator',
+                            ),
+                            title: u.fullName,
+                            subtitle:
+                                '${u.roleCode} · ${maskIdentifierForReport(u.email)}',
+                            badges: [
+                              StatusPill(
+                                label: status == 'first_login_required'
+                                    ? 'First login required'
+                                    : status,
+                                tone: status == 'active'
+                                    ? PillTone.ok
+                                    : status == 'suspended'
+                                        ? PillTone.err
+                                        : PillTone.warn,
+                              ),
+                            ],
+                            onTap: () => _openUserDetailSheet(context, actor, u),
+                          );
+                        }),
+                      ],
+                      if (totalCount > 0) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              '$start–$end of $totalCount · Page ${safePage + 1} of $totalPages',
+                              style: SentryTheme.mono(
+                                  fontSize: 12, color: p.muted),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: 'Previous page',
+                              onPressed: safePage == 0
+                                  ? null
+                                  : () => setState(() => _page = safePage - 1),
+                              icon: const Icon(Icons.chevron_left),
+                            ),
+                            IconButton(
+                              tooltip: 'Next page',
+                              onPressed: (safePage + 1) >= totalPages
+                                  ? null
+                                  : () => setState(() => _page = safePage + 1),
+                              icon: const Icon(Icons.chevron_right),
+                            ),
+                          ],
                         ),
                       ],
-                      onTap: () => _openUserDetailSheet(context, actor, u),
-                    );
-                  }),
-                ],
+                    ],
+                  ],
+                );
+              }),
             ],
           ),
         ),
@@ -846,6 +879,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                           plateText: v.plateNumberDisplay,
                           rfidUid: v.rfidUid,
                           isCompact: true,
+                          fixedWidth: 130,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -900,64 +934,49 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
 
   void _openEditUserDialog(ProfileDto actor, ParticipantUserDto user) {
     final nameCtrl = TextEditingController(text: user.fullName);
-    String role = user.roleCode;
     showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
-          title: Text('Edit ${user.userCode}'),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Full name'),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: role,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Role'),
-                  items: const [
-                    DropdownMenuItem(value: 'student', child: Text('Student')),
-                    DropdownMenuItem(value: 'faculty', child: Text('Faculty')),
-                    DropdownMenuItem(value: 'staff', child: Text('Staff')),
-                    DropdownMenuItem(value: 'guard', child: Text('Guard')),
-                    DropdownMenuItem(
-                        value: 'administrator', child: Text('Administrator')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
-                      setModalState(() => role = v);
-                    }
-                  },
-                ),
-              ],
-            ),
+      builder: (ctx) => AlertDialog(
+        title: Text('Edit ${user.userCode}'),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Full name'),
+              ),
+              const SizedBox(height: 12),
+              KeyValueRow(
+                label: 'Role',
+                value: user.roleCode,
+                mono: true,
+              ),
+            ],
           ),
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                ref
-                    .read(sentryScenarioProvider.notifier)
-                    .updateParticipantProfile(
-                      actor: actor,
-                      userCode: user.userCode,
-                      fullName: nameCtrl.text,
-                      roleCode: role,
-                    );
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Save changes'),
-            ),
-          ],
         ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              ref
+                  .read(sentryScenarioProvider.notifier)
+                  .updateParticipantProfile(
+                    actor: actor,
+                    userCode: user.userCode,
+                    fullName: nameCtrl.text,
+                    roleCode: user.roleCode,
+                  );
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Save changes'),
+          ),
+        ],
       ),
     );
   }

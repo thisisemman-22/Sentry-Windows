@@ -270,7 +270,7 @@ class LiveOperations extends ConsumerWidget {
     };
     return SentryRowTile(
       leading: plateRaw != null && plateRaw.trim().isNotEmpty
-          ? PlateBadge(plateText: plateRaw, isCompact: true)
+          ? PlateBadge(plateText: plateRaw, isCompact: true, fixedWidth: 130)
           : null,
       title: name?.toString() ?? 'Unknown',
       subtitle: detail?.toString().isNotEmpty == true ? detail.toString() : null,
