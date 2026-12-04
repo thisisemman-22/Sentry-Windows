@@ -106,8 +106,8 @@ void main() {
       expect(getRes.ok, isTrue);
       expect(capturedRequests.last.headers['Authorization'],
           'Bearer jwt-access-token-123');
-      expect(
-          capturedRequests.last.headers.containsKey('Idempotency-Key'), isFalse);
+      expect(capturedRequests.last.headers.containsKey('Idempotency-Key'),
+          isFalse);
 
       // 2. POST request -> has Authorization Bearer AND UUID v4 Idempotency-Key
       final postRes = await client.post<Map<String, dynamic>>(
@@ -468,8 +468,12 @@ void main() {
     });
   });
 
-  group('Part C (Prompt 1.5 Audit): Real-Mode Fail-Closed, Hold Expiry & Backoff', () {
-    test('WsRealtimeClient enforces 1s, 2s, 4s, 8s, 16s capped backoff with bounded jitter', () {
+  group(
+      'Part C (Prompt 1.5 Audit): Real-Mode Fail-Closed, Hold Expiry & Backoff',
+      () {
+    test(
+        'WsRealtimeClient enforces 1s, 2s, 4s, 8s, 16s capped backoff with bounded jitter',
+        () {
       expect(
         WsRealtimeClient.computeBackoffDelay(0, jitterMsOverride: 50),
         const Duration(seconds: 1, milliseconds: 50),
@@ -702,7 +706,7 @@ void main() {
         }
 
         // Logged in as Administrator (Emmanuel Tamboong) with mock fixtures loaded
-        expect(find.text('Confirmed inside'), findsOneWidget);
+        expect(find.text('Parking availability'), findsOneWidget);
         expect(find.text('Emmanuel Tamboong'), findsWidgets);
       },
     );

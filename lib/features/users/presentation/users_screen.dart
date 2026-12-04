@@ -1,3 +1,6 @@
+import 'live_account.dart';
+import 'live_face_enrollment.dart';
+import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -11,7 +14,6 @@ import '../../../shared/models/auth_models.dart';
 import '../../../shared/models/participant_models.dart';
 import '../../../shared/models/spec_2026_models.dart';
 import '../../administration/presentation/administration_screen.dart';
-import '../../administration/state/register_form_controller.dart';
 
 /// Section 3 & 5: `Users` (Administrator Only)
 /// - Sub-tab 0: Directory with Role/Status filters, General Password control
@@ -23,6 +25,43 @@ import '../../administration/state/register_form_controller.dart';
 /// - Sub-tab 2: Desktop-Only Face Enrollment (`not_enrolled | enrolled | withdrawn`,
 ///   RA 10173 consent, webcam/upload, enrollment history, zero stored images).
 /// - Sub-tab 3: Phase 4 OTP Onboarding & Activation Help.
+typedef _DirectoryQuery = ({
+  String search,
+  String role,
+  String status,
+  int page
+});
+final _directoryPage = FutureProvider.autoDispose
+    .family<({int total, List<ParticipantUserDto> users}), _DirectoryQuery>(
+        (ref, q) async {
+  final repo = ref.watch(adminUsersRepositoryProvider);
+  final result = await repo.listUsers(
+      q: q.search.isEmpty ? null : q.search,
+      role: q.role == 'all' ? null : q.role,
+      status: q.status == 'all' ? null : q.status,
+      offset: q.page * 25,
+      limit: 25);
+  if (!result.ok || result.data == null) {
+    throw StateError(result.error?.message ?? 'Directory unavailable');
+  }
+  final data = result.data!;
+  return (
+    total: data.total,
+    users: [
+      for (final u in data.users)
+        ParticipantUserDto.fromJson({
+          ...u.extra,
+          'user_id': u.userId,
+          'user_code': u.displayCode ?? u.universityId,
+          'role_code': u.role,
+          'full_name': u.fullName,
+          'email': u.email,
+          'status': u.status ?? 'unknown'
+        })
+    ]
+  );
+});
+
 class UsersScreen extends ConsumerStatefulWidget {
   const UsersScreen({super.key});
 
@@ -31,11 +70,14 @@ class UsersScreen extends ConsumerStatefulWidget {
 }
 
 class _UsersScreenState extends ConsumerState<UsersScreen> {
+  static const int _pageSize = 25;
   String _search = '';
+  int _page = 0;
+  bool _filtersOpen = false;
   String _roleFilter = 'all';
   String _statusFilter = 'all';
-  bool _confirmGeneralPwd = true;
   String? _selectedFaceUserCode;
+  bool _recoverActivation = false;
   String? _lastPhase4ReceiptId;
 
   @override
@@ -53,63 +95,34 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     final sysState = ref.watch(sentryScenarioProvider);
     final opsState = ref.watch(desktopOpsControllerProvider);
 
+    const titles = [
+      'Directory',
+      'Register user',
+      'Face enrollment',
+      'OTP & activation',
+    ];
+    const subtitles = [
+      'Search and manage campus accounts, roles, and password policies.',
+      'Register new student, faculty, staff, guard, or administrator accounts.',
+      'Enroll, replace, or withdraw RA 10173 biometric templates.',
+      'First-login OTP help, SMS templates, and activation recovery.',
+    ];
+    final safeSubTab = subTab.clamp(0, 3);
+
     return ScreenScaffold(
       children: [
         PageIntro(
-          title: 'Users',
-          subtitle:
-              'Search accounts, reset forgotten passwords, register members, and manage RA 10173 face enrollment.',
-          actions: [
-            SegmentTabs(
-              keyPrefix: 'users_subtab',
-              labels: const [
-                'Directory',
-                'Register User',
-                'Face Enrollment',
-                'OTP & Activation',
-              ],
-              icons: const [
-                Icons.people_outline_rounded,
-                Icons.person_add_alt_1_outlined,
-                Icons.face_retouching_natural_outlined,
-                Icons.support_agent_rounded,
-              ],
-              selected: subTab,
-              onChanged: (i) =>
-                  ref.read(usersSubTabProvider.notifier).state = i,
-            ),
-          ],
+          title: titles[safeSubTab],
+          subtitle: subtitles[safeSubTab],
         ),
-        const SizedBox(height: 20),
-
+        const SizedBox(height: 18),
         SmoothSwitcher(
           switchKey: subTab,
           child: switch (subTab) {
-            0 => _buildDirectoryTab(context, p, profile, sysState, opsState),
+            0 => _buildDirectoryTab(context, p, profile, sysState),
             1 => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SentryCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: CheckboxListTile(
-                        key: const Key('confirm_general_password_checkbox'),
-                        value: _confirmGeneralPwd,
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text(
-                          'Assign current General First-Login Password on save (24h expiry, forced change on first sign-in)',
-                        ),
-                        onChanged: (v) =>
-                            setState(() => _confirmGeneralPwd = v == true),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
                   AdministrationScreen(
                     embeddedSubTab: 3,
                     onProceedToFacialEnrollmentWithCode: (code) {
@@ -125,41 +138,60 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   ),
                 ],
               ),
-            2 => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AdministrationScreen(
-                    embeddedSubTab: 2,
-                    initialEnrollmentUserCode: _selectedFaceUserCode,
-                    onOpenFaceEnrollmentTab: () =>
-                        ref.read(usersSubTabProvider.notifier).state = 2,
+            2 => ref.watch(appConfigProvider).isReal
+                ? LiveFaceEnrollment(initialCode: _selectedFaceUserCode)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AdministrationScreen(
+                        embeddedSubTab: 2,
+                        initialEnrollmentUserCode: _selectedFaceUserCode,
+                        onOpenFaceEnrollmentTab: () =>
+                            ref.read(usersSubTabProvider.notifier).state = 2,
+                      ),
+                      if (opsState.faceHistory.isNotEmpty) ...[
+                        const SizedBox(height: 18),
+                        _FaceHistoryCard(history: opsState.faceHistory),
+                      ],
+                    ],
                   ),
-                  if (opsState.faceHistory.isNotEmpty) ...[
-                    const SizedBox(height: 18),
-                    _FaceHistoryCard(history: opsState.faceHistory),
-                  ],
-                ],
-              ),
             _ => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AdministrationScreen(
-                    embeddedSubTab: 0,
-                    onPhase4ReceiptRecorded: (regId) {
-                      setState(() => _lastPhase4ReceiptId = regId);
-                    },
-                    onOpenActivationHelpTab: () {
-                      ref
-                          .read(registerFormControllerProvider.notifier)
-                          .setFlow(AdminRegistrationFlow.reclaimStudentOrGuard);
-                    },
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: SegmentTabs(
+                      labels: const [
+                        'Register or reclaim account',
+                        'Recover activation',
+                      ],
+                      icons: const [
+                        Icons.app_registration_rounded,
+                        Icons.key_rounded,
+                      ],
+                      selected: _recoverActivation ? 1 : 0,
+                      onChanged: (i) =>
+                          setState(() => _recoverActivation = i == 1),
+                    ),
                   ),
-                  const SizedBox(height: 18),
-                  AdministrationScreen(
-                    embeddedSubTab: 1,
-                    externalPhase4ReceiptId: _lastPhase4ReceiptId,
-                    onOpenPhase4Tab: () {},
-                  ),
+                  const SizedBox(height: 16),
+                  if (!_recoverActivation)
+                    AdministrationScreen(
+                      embeddedSubTab: 0,
+                      onPhase4ReceiptRecorded: (regId) {
+                        setState(() => _lastPhase4ReceiptId = regId);
+                      },
+                      onOpenActivationHelpTab: () {
+                        setState(() => _recoverActivation = true);
+                      },
+                    ),
+                  if (_recoverActivation)
+                    AdministrationScreen(
+                      embeddedSubTab: 1,
+                      externalPhase4ReceiptId: _lastPhase4ReceiptId,
+                      onOpenPhase4Tab: () =>
+                          setState(() => _recoverActivation = false),
+                    ),
                 ],
               ),
           },
@@ -173,10 +205,19 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     SentryPalette p,
     ProfileDto actor,
     dynamic sysState,
-    dynamic opsState,
   ) {
     final opsCtrl = ref.read(desktopOpsControllerProvider.notifier);
-    final dir = (sysState.participantDirectory as List<ParticipantUserDto>);
+    final real = ref.watch(appConfigProvider).isReal;
+    final query = (
+      search: _search.trim(),
+      role: _roleFilter,
+      status: _statusFilter,
+      page: _page
+    );
+    final response = real ? ref.watch(_directoryPage(query)) : null;
+    final dir = real
+        ? (response?.valueOrNull?.users ?? <ParticipantUserDto>[])
+        : (sysState.participantDirectory as List<ParticipantUserDto>);
 
     // Build combined directory (participants + operator accounts A001/G001 for visibility & second-Admin rule checks).
     final allRows = <ParticipantUserDto>[
@@ -195,245 +236,437 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
         ),
     ];
 
-    final filtered = allRows.where((u) {
-      final effectiveStatus = opsCtrl.userStatusFor(u);
-      if (_roleFilter != 'all' && u.roleCode != _roleFilter) return false;
-      if (_statusFilter != 'all' && effectiveStatus != _statusFilter) {
-        return false;
-      }
-      if (_search.trim().isNotEmpty) {
-        final q = _search.trim().toUpperCase();
-        if (!u.fullName.toUpperCase().contains(q) &&
-            !u.userCode.toUpperCase().contains(q) &&
-            !u.email.toUpperCase().contains(q)) {
-          return false;
-        }
-      }
-      return true;
-    }).toList();
+    final filtered = real
+        ? dir
+        : allRows.where((u) {
+            final effectiveStatus = opsCtrl.userStatusFor(u);
+            if (_roleFilter != 'all' && u.roleCode != _roleFilter) {
+              return false;
+            }
+            if (_statusFilter != 'all' && effectiveStatus != _statusFilter) {
+              return false;
+            }
+            if (_search.trim().isNotEmpty) {
+              final q = _search.trim().toUpperCase();
+              if (!u.fullName.toUpperCase().contains(q) &&
+                  !u.userCode.toUpperCase().contains(q) &&
+                  !u.email.toUpperCase().contains(q)) {
+                return false;
+              }
+            }
+            return true;
+          }).toList();
 
-    final GeneralPasswordConfigDto? gp = opsState.generalPassword;
-    final revealed = gp?.revealedValue;
+    Widget buildToolbarActions() {
+      return Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          if (real)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.pending_actions_outlined, size: 17),
+              label: const Text('Reset approvals'),
+              onPressed: () {
+                final repo = ref.read(adminUsersRepositoryProvider);
+                showRecordInspector(
+                  context,
+                  title: 'Password reset approvals',
+                  load: repo.listPasswordResets,
+                  content: (ctx, data) => recordList(
+                    data.approvals.map(
+                      (a) => SentryRowTile(
+                        title: a.reason.isEmpty ? 'Password reset' : a.reason,
+                        subtitle: a.createdAtUtc == null
+                            ? null
+                            : ManilaTime.formatDateTime(a.createdAtUtc!),
+                        badges: [
+                          StatusPill(label: a.status, tone: PillTone.neutral),
+                        ],
+                        actions: [
+                          if (a.status == 'pending' &&
+                              a.requestedByUserId != actor.userId &&
+                              a.targetUserId != actor.userId)
+                            OutlinedButton(
+                              child: const Text('Review request'),
+                              onPressed: () async {
+                                final approved = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (dialog) => AlertDialog(
+                                    title: const Text('Approve password reset?'),
+                                    content: Text(
+                                      'Target account: ${a.targetUserId}\nReason: ${a.reason}',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialog, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialog, true),
+                                        child: const Text('Approve reset'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (approved != true || !ctx.mounted) {
+                                  return;
+                                }
+                                Navigator.pop(ctx);
+                                final response =
+                                    await repo.approvePasswordReset(
+                                  a.approvalId,
+                                );
+                                if (context.mounted) {
+                                  showSentryToast(
+                                    context,
+                                    response.ok
+                                        ? 'Reset approved'
+                                        : response.error?.message ??
+                                            'Approval failed',
+                                    tone: response.ok
+                                        ? PillTone.ok
+                                        : PillTone.err,
+                                  );
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    empty: 'No reset requests.',
+                  ),
+                );
+              },
+            ),
+          OutlinedButton.icon(
+            key: const Key('manage_general_password'),
+            icon: const Icon(Icons.key_outlined, size: 17),
+            label: const Text('First-login password'),
+            onPressed: () async {
+              await showDetailsSheet<void>(
+                context,
+                title: 'General first-login password',
+                subtitle:
+                    'Temporary password for newly created or reset accounts.',
+                builder: (ctx) => Consumer(
+                  builder: (ctx, ref, _) {
+                    final gp = ref
+                        .watch(desktopOpsControllerProvider)
+                        .generalPassword;
+                    final revealed = gp?.revealedValue;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SelectableText(
+                          revealed ?? gp?.maskedValue ?? '••••••••',
+                          key: const Key('general_password_display_text'),
+                          style: SentryTheme.mono(fontSize: 18, color: p.text),
+                        ),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton(
+                              key: const Key('general_password_show_btn'),
+                              child: Text(revealed == null ? 'Show' : 'Hide'),
+                              onPressed: () async {
+                                if (revealed != null) {
+                                  opsCtrl.hideGeneralPassword();
+                                  return;
+                                }
+                                await opsCtrl.revealGeneralPassword(
+                                    actor: actor);
+                                if (!ctx.mounted && mounted) {
+                                  opsCtrl.hideGeneralPassword();
+                                }
+                              },
+                            ),
+                            FilledButton(
+                              key: const Key('general_password_change_btn'),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _openChangeGeneralPasswordDialog(actor);
+                              },
+                              child: const Text('Change password'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              );
+              if (mounted) {
+                opsCtrl.hideGeneralPassword();
+              }
+            },
+          ),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // General Password Control Bar
-        SentryCard(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 10,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: p.crimsonTint,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.key_outlined,
-                      size: 18,
-                      color: p.crimson,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'General First-Login Password',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        revealed ?? gp?.maskedValue ?? '••••••••••••',
-                        key: const Key('general_password_display_text'),
-                        style: SentryTheme.mono(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: revealed != null ? p.crimson : p.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(width: 6),
-                  const InfoHint(
-                    'Temporary password assigned on account creation or reset (24h expiry). Showing clears on hide.',
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    key: const Key('general_password_show_btn'),
-                    onPressed: () async {
-                      if (revealed != null) {
-                        opsCtrl.hideGeneralPassword();
-                      } else {
-                        await opsCtrl.revealGeneralPassword(actor: actor);
-                      }
-                    },
-                    icon: Icon(
-                      revealed != null
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      size: 16,
-                    ),
-                    label: Text(revealed != null ? 'Hide' : 'Show'),
-                  ),
-                  FilledButton(
-                    key: const Key('general_password_change_btn'),
-                    onPressed: () => _openChangeGeneralPasswordDialog(actor),
-                    child: const Text('Change'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Directory Card
         SentryCard(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 280,
+              SectionHeader(
+                title: 'Account directory',
+                subtitle:
+                    'Manage user roles, status, and temporary first-login access.',
+                trailing: buildToolbarActions(),
+              ),
+              const SizedBox(height: 16),
+              Divider(color: p.line, height: 1),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 680;
+                  final searchField = SizedBox(
+                    width: wide ? 320 : double.infinity,
                     child: TextField(
                       key: const Key('users_search_field'),
                       decoration: const InputDecoration(
                         prefixIcon: Icon(Icons.search_rounded, size: 19),
                         hintText: 'Search name, university ID, email…',
                       ),
-                      onChanged: (v) => setState(() => _search = v),
+                      onChanged: (v) => setState(() {
+                        _page = 0;
+                        _search = v;
+                      }),
                     ),
-                  ),
-                  SizedBox(
-                    width: 170,
-                    child: DropdownButtonFormField<String>(
-                      key: const Key('users_role_filter'),
-                      initialValue: _roleFilter,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Role'),
-                      items: const [
-                        DropdownMenuItem(value: 'all', child: Text('All roles')),
-                        DropdownMenuItem(value: 'student', child: Text('Student')),
-                        DropdownMenuItem(value: 'faculty', child: Text('Faculty')),
-                        DropdownMenuItem(value: 'staff', child: Text('Staff')),
-                        DropdownMenuItem(value: 'guard', child: Text('Guard')),
-                        DropdownMenuItem(
-                            value: 'administrator', child: Text('Administrator')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _roleFilter = v);
-                      },
+                  );
+                  final filtersBtn = OutlinedButton.icon(
+                    icon: const Icon(Icons.tune_rounded, size: 17),
+                    label: Text(
+                      _filtersOpen
+                          ? 'Hide filters'
+                          : [_roleFilter, _statusFilter].any((v) => v != 'all')
+                              ? 'Filters applied'
+                              : 'Filters',
                     ),
-                  ),
-                  SizedBox(
-                    width: 190,
-                    child: DropdownButtonFormField<String>(
-                      key: const Key('users_status_filter'),
-                      initialValue: _statusFilter,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Status'),
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'all', child: Text('All statuses')),
-                        DropdownMenuItem(value: 'active', child: Text('Active')),
-                        DropdownMenuItem(
-                            value: 'suspended', child: Text('Suspended')),
-                        DropdownMenuItem(
-                            value: 'first_login_required',
-                            child: Text('First login required')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _statusFilter = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              if (filtered.isEmpty)
-                const EmptyState(
-                  showBrandLogo: true,
-                  icon: Icons.people_outline_rounded,
-                  title: 'No registered users loaded',
-                  message:
-                      'User accounts appear here once synced with FastAPI.',
-                )
-              else
-                for (var i = 0; i < filtered.length; i++) ...[
-                  if (i > 0) Divider(color: p.line, height: 1),
-                  Builder(builder: (context) {
-                    final u = filtered[i];
-                    final status = opsCtrl.userStatusFor(u);
-                    final isSelf = u.userId == actor.userId;
-                    return SentryRowTile(
-                      key: Key('user_row_${u.userCode}'),
-                      leading: MonogramAvatar(
-                        name: u.fullName,
-                        highlight: u.roleCode == 'administrator',
-                      ),
-                      title: u.fullName,
-                      subtitle: '${u.roleCode} · ${u.email}',
-                      badges: [
-                        StatusPill(
-                          label: u.userCode,
-                          tone: PillTone.neutral,
-                          monospace: true,
+                    onPressed: () =>
+                        setState(() => _filtersOpen = !_filtersOpen),
+                  );
+                  final filterControls = Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 10,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (_filtersOpen) ...[
+                        SizedBox(
+                          width: 165,
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('users_role_filter'),
+                            initialValue: _roleFilter,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Role',
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'all', child: Text('All roles')),
+                              DropdownMenuItem(
+                                  value: 'student', child: Text('Student')),
+                              DropdownMenuItem(
+                                  value: 'faculty', child: Text('Faculty')),
+                              DropdownMenuItem(
+                                  value: 'staff', child: Text('Staff')),
+                              DropdownMenuItem(
+                                  value: 'guard', child: Text('Guard')),
+                              DropdownMenuItem(
+                                  value: 'administrator',
+                                  child: Text('Administrator')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() {
+                                  _page = 0;
+                                  _roleFilter = v;
+                                });
+                              }
+                            },
+                          ),
                         ),
-                        StatusPill(
-                          label: status == 'first_login_required'
-                              ? 'First login required'
-                              : status,
-                          tone: status == 'active'
-                              ? PillTone.ok
-                              : status == 'suspended'
-                                  ? PillTone.err
-                                  : PillTone.warn,
-                        ),
-                      ],
-                      actions: [
-                        Tooltip(
-                          message: isSelf
-                              ? 'A second Administrator must reset another Admin account'
-                              : 'Reset forgotten password to General Password',
-                          child: OutlinedButton(
-                            key: Key('reset_user_pwd_${u.userCode}'),
-                            onPressed: isSelf
-                                ? null
-                                : () => _confirmResetPassword(
-                                      context,
-                                      actor,
-                                      u,
-                                    ),
-                            child: const Text('Reset Password'),
+                        SizedBox(
+                          width: 185,
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('users_status_filter'),
+                            initialValue: _statusFilter,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Status',
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'all', child: Text('All statuses')),
+                              DropdownMenuItem(
+                                  value: 'active', child: Text('Active')),
+                              DropdownMenuItem(
+                                  value: 'suspended', child: Text('Suspended')),
+                              DropdownMenuItem(
+                                  value: 'first_login_required',
+                                  child: Text('First login required')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() {
+                                  _page = 0;
+                                  _statusFilter = v;
+                                });
+                              }
+                            },
                           ),
                         ),
                       ],
-                      onTap: () => _openUserDetailSheet(context, actor, u),
+                      filtersBtn,
+                    ],
+                  );
+                  if (!wide) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        searchField,
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: filterControls,
+                        ),
+                      ],
                     );
-                  }),
-                ],
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      searchField,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: filterControls,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 18),
+              Builder(builder: (context) {
+                final totalCount = real
+                    ? (response?.valueOrNull?.total ?? 0)
+                    : filtered.length;
+                final totalPages = totalCount == 0
+                    ? 1
+                    : (totalCount + _pageSize - 1) ~/ _pageSize;
+                final safePage = _page.clamp(0, totalPages - 1);
+                final start =
+                    totalCount == 0 ? 0 : safePage * _pageSize + 1;
+                final end = totalCount == 0
+                    ? 0
+                    : ((safePage + 1) * _pageSize).clamp(0, totalCount);
+                final visibleRows = real
+                    ? filtered
+                    : filtered
+                        .skip(safePage * _pageSize)
+                        .take(_pageSize)
+                        .toList();
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (response?.isLoading == true &&
+                        response?.valueOrNull == null)
+                      const LinearProgressIndicator()
+                    else if (response?.hasError == true)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => ref.invalidate(_directoryPage(query)),
+                          child: const Text('Directory unavailable · Retry'),
+                        ),
+                      )
+                    else if (visibleRows.isEmpty)
+                      const EmptyState(
+                        showBrandLogo: true,
+                        icon: Icons.people_outline_rounded,
+                        title: 'No registered users loaded',
+                        message:
+                            'User accounts appear here once synced with FastAPI.',
+                      )
+                    else ...[
+                      for (var i = 0; i < visibleRows.length; i++) ...[
+                        if (i > 0) Divider(color: p.line, height: 1),
+                        Builder(builder: (context) {
+                          final u = visibleRows[i];
+                          final status = opsCtrl.userStatusFor(u);
+                          return SentryRowTile(
+                            key: Key('user_row_${u.userCode}'),
+                            leading: MonogramAvatar(
+                              name: u.fullName,
+                              highlight: u.roleCode == 'administrator',
+                            ),
+                            title: u.fullName,
+                            subtitle:
+                                '${u.roleCode} · ${maskIdentifierForReport(u.email)}',
+                            badges: [
+                              StatusPill(
+                                label: status == 'first_login_required'
+                                    ? 'First login required'
+                                    : status,
+                                tone: status == 'active'
+                                    ? PillTone.ok
+                                    : status == 'suspended'
+                                        ? PillTone.err
+                                        : PillTone.warn,
+                              ),
+                            ],
+                            onTap: () => _openUserDetailSheet(context, actor, u),
+                          );
+                        }),
+                      ],
+                      if (totalCount > 0) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              '$start–$end of $totalCount · Page ${safePage + 1} of $totalPages',
+                              style: SentryTheme.mono(
+                                  fontSize: 12, color: p.muted),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: 'Previous page',
+                              onPressed: safePage == 0
+                                  ? null
+                                  : () => setState(() => _page = safePage - 1),
+                              icon: const Icon(Icons.chevron_left),
+                            ),
+                            IconButton(
+                              tooltip: 'Next page',
+                              onPressed: (safePage + 1) >= totalPages
+                                  ? null
+                                  : () => setState(() => _page = safePage + 1),
+                              icon: const Icon(Icons.chevron_right),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ],
+                );
+              }),
             ],
           ),
         ),
@@ -545,11 +778,30 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     ProfileDto actor,
     ParticipantUserDto user,
   ) {
+    if (ref.read(appConfigProvider).isReal) {
+      showDetailsSheet<void>(context,
+          title: user.fullName,
+          builder: (_) => LiveAccount(
+              id: user.userId, changed: () => ref.invalidate(_directoryPage)));
+      return;
+    }
     showDetailsSheet<void>(
       context,
       frosted: true,
       title: '${user.fullName} · ${user.userCode}',
       subtitle: '${user.email} · ${user.roleCode}',
+      actionsBuilder: (ctx) => [
+        OutlinedButton.icon(
+            key: Key('reset_user_pwd_${user.userCode}'),
+            icon: const Icon(Icons.lock_reset),
+            label: const Text('Reset password'),
+            onPressed: actor.userId == user.userId
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _confirmResetPassword(context, actor, user);
+                  }),
+      ],
       builder: (ctx) => Consumer(
         builder: (context, ref, _) {
           final sys = ref.watch(sentryScenarioProvider);
@@ -627,6 +879,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                           plateText: v.plateNumberDisplay,
                           rfidUid: v.rfidUid,
                           isCompact: true,
+                          fixedWidth: 130,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -681,62 +934,49 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
 
   void _openEditUserDialog(ProfileDto actor, ParticipantUserDto user) {
     final nameCtrl = TextEditingController(text: user.fullName);
-    String role = user.roleCode;
     showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
-          title: Text('Edit ${user.userCode}'),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Full name'),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: role,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Role'),
-                  items: const [
-                    DropdownMenuItem(value: 'student', child: Text('Student')),
-                    DropdownMenuItem(value: 'faculty', child: Text('Faculty')),
-                    DropdownMenuItem(value: 'staff', child: Text('Staff')),
-                    DropdownMenuItem(value: 'guard', child: Text('Guard')),
-                    DropdownMenuItem(
-                        value: 'administrator', child: Text('Administrator')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => role = v);
-                  },
-                ),
-              ],
-            ),
+      builder: (ctx) => AlertDialog(
+        title: Text('Edit ${user.userCode}'),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Full name'),
+              ),
+              const SizedBox(height: 12),
+              KeyValueRow(
+                label: 'Role',
+                value: user.roleCode,
+                mono: true,
+              ),
+            ],
           ),
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                ref
-                    .read(sentryScenarioProvider.notifier)
-                    .updateParticipantProfile(
-                      actor: actor,
-                      userCode: user.userCode,
-                      fullName: nameCtrl.text,
-                      roleCode: role,
-                    );
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Save changes'),
-            ),
-          ],
         ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              ref
+                  .read(sentryScenarioProvider.notifier)
+                  .updateParticipantProfile(
+                    actor: actor,
+                    userCode: user.userCode,
+                    fullName: nameCtrl.text,
+                    roleCode: user.roleCode,
+                  );
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Save changes'),
+          ),
+        ],
       ),
     );
   }
@@ -767,7 +1007,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         value: 'motorcycle', child: Text('Motorcycle')),
                   ],
                   onChanged: (v) {
-                    if (v != null) setModalState(() => vType = v);
+                    if (v != null) {
+                      setModalState(() => vType = v);
+                    }
                   },
                 ),
                 const SizedBox(height: 12),
@@ -790,7 +1032,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 ),
                 if (err != null) ...[
                   const SizedBox(height: 8),
-                  Text(err!, style: const TextStyle(color: SentryColors.crimson)),
+                  Text(err!,
+                      style: const TextStyle(color: SentryColors.crimson)),
                 ],
               ],
             ),
@@ -803,7 +1046,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             FilledButton(
               onPressed: () {
                 if (vType == 'car' && plateCtrl.text.trim().isEmpty) {
-                  setModalState(() => err = 'Plate number is required for cars.');
+                  setModalState(
+                      () => err = 'Plate number is required for cars.');
                   return;
                 }
                 if (vType == 'motorcycle' && rfidCtrl.text.trim().isEmpty) {

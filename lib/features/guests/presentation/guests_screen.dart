@@ -1,9 +1,11 @@
+import 'live_guests.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/motion/motion.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
+import '../../../core/theme/sentry_theme.dart';
 import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/auth_models.dart';
@@ -22,11 +24,50 @@ class GuestsScreen extends ConsumerStatefulWidget {
 }
 
 class _GuestsScreenState extends ConsumerState<GuestsScreen> {
-  int _subTab = 0;
+  static const int _pageSize = 25;
   String _statusFilter = 'all';
   String _searchQuery = '';
+  int _visitPage = 0;
+  int _accountPage = 0;
   String? _feedback;
   bool _feedbackIsError = false;
+
+  Widget _buildPaginationFooter(
+    SentryPalette p, {
+    required int total,
+    required int page,
+    required ValueChanged<int> onPageChanged,
+  }) {
+    final totalPages = total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+    final safePage = page.clamp(0, totalPages - 1);
+    final start = total == 0 ? 0 : safePage * _pageSize + 1;
+    final end = total == 0 ? 0 : ((safePage + 1) * _pageSize).clamp(0, total);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            '$start–$end of $total · Page ${safePage + 1} of $totalPages',
+            style: SentryTheme.mono(fontSize: 12, color: p.muted),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Previous page',
+            onPressed: safePage == 0 ? null : () => onPageChanged(safePage - 1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          IconButton(
+            tooltip: 'Next page',
+            onPressed: (safePage + 1) >= totalPages
+                ? null
+                : () => onPageChanged(safePage + 1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,36 +90,23 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
     }
 
     final ops = ref.watch(desktopOpsControllerProvider);
+    final subTab = ref.watch(guestsSubTabProvider).clamp(0, 2);
+    const titles = [
+      'Visit requests',
+      'Guest accounts',
+      'Overdue & history',
+    ];
+    const subtitles = [
+      'Review incoming guest passes and approve or reject with a reason.',
+      'Manage registered guest portal accounts and password resets.',
+      'Inspect overdue guest vehicles and completed campus stays.',
+    ];
 
     return ScreenScaffold(
       children: [
         PageIntro(
-          title: 'Guests',
-          subtitle:
-              'Review visitor requests, manage guest portal accounts, and monitor overdue vehicles.',
-          actions: [
-            const InfoHint(
-              'Approved guests generate their 4-digit BSUAL- pass code inside their mobile app. Administrators never view pass codes; Security Guards verify the 4 digits at the gate.',
-            ),
-            SegmentTabs(
-              keyPrefix: 'guests_subtab',
-              labels: const [
-                'Visit Requests',
-                'Guest Accounts',
-                'Overdue & History',
-              ],
-              icons: const [
-                Icons.mark_email_read_outlined,
-                Icons.badge_outlined,
-                Icons.schedule_outlined,
-              ],
-              selected: _subTab,
-              onChanged: (i) => setState(() {
-                _subTab = i;
-                _feedback = null;
-              }),
-            ),
-          ],
+          title: titles[subTab],
+          subtitle: subtitles[subTab],
         ),
         if (_feedback != null) ...[
           const SizedBox(height: 14),
@@ -93,12 +121,17 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
         ],
         const SizedBox(height: 18),
         SmoothSwitcher(
-          switchKey: _subTab,
-          child: switch (_subTab) {
-            0 => _buildVisitRequestsTab(context, ops.guestVisitRequests, profile),
-            1 => _buildGuestAccountsTab(context, ops.guestAccounts, profile),
-            _ => _buildOverdueAndHistoryTab(context, ops.guestVisitRequests),
-          },
+          switchKey: subTab,
+          child: ref.watch(appConfigProvider).isReal
+              ? LiveGuests(key: ValueKey(subTab), tab: subTab)
+              : switch (subTab) {
+                  0 => _buildVisitRequestsTab(
+                      context, ops.guestVisitRequests, profile),
+                  1 =>
+                    _buildGuestAccountsTab(context, ops.guestAccounts, profile),
+                  _ =>
+                    _buildOverdueAndHistoryTab(context, ops.guestVisitRequests),
+                },
         ),
       ],
     );
@@ -112,8 +145,12 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
     final p = SentryPalette.of(context);
     final q = _searchQuery.trim().toLowerCase();
     final filtered = requests.where((r) {
-      if (_statusFilter != 'all' && r.status != _statusFilter) return false;
-      if (q.isEmpty) return true;
+      if (_statusFilter != 'all' && r.status != _statusFilter) {
+        return false;
+      }
+      if (q.isEmpty) {
+        return true;
+      }
       return r.guestFullName.toLowerCase().contains(q) ||
           r.guestEmail.toLowerCase().contains(q) ||
           r.hostName.toLowerCase().contains(q) ||
@@ -122,41 +159,76 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
     }).toList();
 
     return SentryCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 300,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 780;
+              final searchField = SizedBox(
+                width: wide ? 300 : double.infinity,
                 child: TextField(
                   key: const Key('guest_requests_search_field'),
                   decoration: const InputDecoration(
                     labelText: 'Search guest, host, or plate',
                     prefixIcon: Icon(Icons.search_rounded),
+                    isDense: true,
                   ),
-                  onChanged: (v) => setState(() => _searchQuery = v),
+                  onChanged: (v) => setState(() {
+                    _searchQuery = v;
+                    _visitPage = 0;
+                  }),
                 ),
-              ),
-              for (final status in const [
-                'all',
-                'pending',
-                'approved',
-                'rejected',
-                'cancelled',
-                'expired',
-              ])
-                FilterChip(
-                  key: Key('guest_filter_$status'),
-                  label: Text(status == 'all' ? 'All' : status),
-                  selected: _statusFilter == status,
-                  onSelected: (_) => setState(() => _statusFilter = status),
-                ),
-            ],
+              );
+              final chips = Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final status in const [
+                    'all',
+                    'pending',
+                    'approved',
+                    'rejected',
+                    'cancelled',
+                    'expired',
+                  ])
+                    FilterChip(
+                      key: Key('guest_filter_$status'),
+                      label: Text(status == 'all' ? 'All' : status),
+                      selected: _statusFilter == status,
+                      onSelected: (_) => setState(() {
+                        _statusFilter = status;
+                        _visitPage = 0;
+                      }),
+                    ),
+                ],
+              );
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    const SizedBox(height: 12),
+                    Align(alignment: Alignment.centerRight, child: chips),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  searchField,
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: chips,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           if (filtered.isEmpty)
@@ -167,10 +239,29 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
                   'Live campus visit requests will appear here once submitted.',
             )
           else
-            for (var i = 0; i < filtered.length; i++) ...[
-              if (i > 0) Divider(color: p.line, height: 22),
-              _buildRequestRow(context, p, filtered[i], actor),
-            ],
+            Builder(builder: (context) {
+              final total = filtered.length;
+              final totalPages =
+                  total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+              final safePage = _visitPage.clamp(0, totalPages - 1);
+              final pageRows =
+                  filtered.skip(safePage * _pageSize).take(_pageSize).toList();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < pageRows.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 22),
+                    _buildRequestRow(context, p, pageRows[i], actor),
+                  ],
+                  _buildPaginationFooter(
+                    p,
+                    total: total,
+                    page: safePage,
+                    onPageChanged: (next) => setState(() => _visitPage = next),
+                  ),
+                ],
+              );
+            }),
         ],
       ),
     );
@@ -191,15 +282,15 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
 
     final timeWindow =
         '${ManilaTime.formatDateTime(req.windowStartUtc)} – ${ManilaTime.formatTimeOnly(req.windowEndUtc)}';
-    final sub = req.rejectionReason != null &&
-            req.rejectionReason!.trim().isNotEmpty
-        ? 'Host: ${req.hostName} · Reason: ${req.rejectionReason}'
-        : 'Host: ${req.hostName} · $timeWindow';
 
     return SentryRowTile(
-      leading: PlateBadge(plateText: req.plateNumber, isCompact: true),
+      leading: PlateBadge(
+        plateText: req.plateNumber,
+        isCompact: true,
+        fixedWidth: 130,
+      ),
       title: req.guestFullName,
-      subtitle: sub,
+      subtitle: timeWindow,
       badges: [
         StatusPill(
           label: req.status,
@@ -223,7 +314,9 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
                     approve: true,
                     actor: actor,
                   );
-              if (!mounted) return;
+              if (!mounted) {
+                return;
+              }
               setState(() {
                 _feedbackIsError = !res.ok;
                 _feedback = res.ok
@@ -335,7 +428,9 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
         },
       ),
     );
-    if (confirmedReason == null || confirmedReason.isEmpty || !mounted) return;
+    if (confirmedReason == null || confirmedReason.isEmpty || !mounted) {
+      return;
+    }
     final res = await ref
         .read(desktopOpsControllerProvider.notifier)
         .reviewGuestVisitRequest(
@@ -344,7 +439,9 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
           rejectionReason: confirmedReason,
           actor: actor,
         );
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       _feedbackIsError = !res.ok;
       _feedback = res.ok
@@ -377,73 +474,97 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
               message: 'Guest accounts will appear here when synced.',
             )
           else
-            for (var i = 0; i < accounts.length; i++) ...[
-              if (i > 0) Divider(color: p.line, height: 1),
-              SentryRowTile(
-                leading: MonogramAvatar(name: accounts[i].fullName),
-                title: accounts[i].fullName,
-                subtitle: '${accounts[i].email} · ${accounts[i].phone}',
-                badges: [
-                  StatusPill(
-                    label: accounts[i].status,
-                    tone: accounts[i].status == 'active'
-                        ? PillTone.ok
-                        : accounts[i].status == 'suspended'
-                            ? PillTone.err
-                            : PillTone.warn,
+            Builder(builder: (context) {
+              final total = accounts.length;
+              final totalPages =
+                  total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+              final safePage = _accountPage.clamp(0, totalPages - 1);
+              final pageAccounts =
+                  accounts.skip(safePage * _pageSize).take(_pageSize).toList();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < pageAccounts.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 1),
+                    SentryRowTile(
+                      leading: MonogramAvatar(name: pageAccounts[i].fullName),
+                      title: pageAccounts[i].fullName,
+                      subtitle:
+                          '${pageAccounts[i].email} · ${pageAccounts[i].phone}',
+                      badges: [
+                        StatusPill(
+                          label: pageAccounts[i].status,
+                          tone: pageAccounts[i].status == 'active'
+                              ? PillTone.ok
+                              : pageAccounts[i].status == 'suspended'
+                                  ? PillTone.err
+                                  : PillTone.warn,
+                        ),
+                      ],
+                      actions: [
+                        OutlinedButton(
+                          key: Key(
+                              'reset_guest_pwd_${pageAccounts[i].guestAccountId}'),
+                          onPressed: () {
+                            ref
+                                .read(desktopOpsControllerProvider.notifier)
+                                .resetGuestAccountPassword(
+                                  guestAccountId: pageAccounts[i].guestAccountId,
+                                  actor: actor,
+                                );
+                            setState(() {
+                              _feedbackIsError = false;
+                              _feedback =
+                                  'Reset ${pageAccounts[i].fullName} to the General Password (first-login change required).';
+                            });
+                          },
+                          child: const Text('Reset Password'),
+                        ),
+                        OutlinedButton(
+                          key: Key(
+                              'toggle_guest_suspend_${pageAccounts[i].guestAccountId}'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor:
+                                pageAccounts[i].status == 'suspended'
+                                    ? p.okText
+                                    : SentryColors.crimson,
+                          ),
+                          onPressed: () {
+                            final suspend =
+                                pageAccounts[i].status != 'suspended';
+                            ref
+                                .read(desktopOpsControllerProvider.notifier)
+                                .toggleGuestAccountSuspend(
+                                  guestAccountId: pageAccounts[i].guestAccountId,
+                                  suspend: suspend,
+                                  actor: actor,
+                                );
+                            setState(() {
+                              _feedbackIsError = false;
+                              _feedback = suspend
+                                  ? 'Suspended guest account ${pageAccounts[i].fullName}.'
+                                  : 'Reactivated guest account ${pageAccounts[i].fullName}.';
+                            });
+                          },
+                          child: Text(
+                            pageAccounts[i].status == 'suspended'
+                                ? 'Reactivate'
+                                : 'Suspend',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  _buildPaginationFooter(
+                    p,
+                    total: total,
+                    page: safePage,
+                    onPageChanged: (next) =>
+                        setState(() => _accountPage = next),
                   ),
                 ],
-                actions: [
-                  OutlinedButton(
-                    key: Key('reset_guest_pwd_${accounts[i].guestAccountId}'),
-                    onPressed: () {
-                      ref
-                          .read(desktopOpsControllerProvider.notifier)
-                          .resetGuestAccountPassword(
-                            guestAccountId: accounts[i].guestAccountId,
-                            actor: actor,
-                          );
-                      setState(() {
-                        _feedbackIsError = false;
-                        _feedback =
-                            'Reset ${accounts[i].fullName} to the General Password (first-login change required).';
-                      });
-                    },
-                    child: const Text('Reset Password'),
-                  ),
-                  OutlinedButton(
-                    key: Key(
-                        'toggle_guest_suspend_${accounts[i].guestAccountId}'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: accounts[i].status == 'suspended'
-                          ? p.okText
-                          : SentryColors.crimson,
-                    ),
-                    onPressed: () {
-                      final suspend = accounts[i].status != 'suspended';
-                      ref
-                          .read(desktopOpsControllerProvider.notifier)
-                          .toggleGuestAccountSuspend(
-                            guestAccountId: accounts[i].guestAccountId,
-                            suspend: suspend,
-                            actor: actor,
-                          );
-                      setState(() {
-                        _feedbackIsError = false;
-                        _feedback = suspend
-                            ? 'Suspended guest account ${accounts[i].fullName}.'
-                            : 'Reactivated guest account ${accounts[i].fullName}.';
-                      });
-                    },
-                    child: Text(
-                      accounts[i].status == 'suspended'
-                          ? 'Reactivate'
-                          : 'Suspend',
-                    ),
-                  ),
-                ],
-              ),
-            ],
+              );
+            }),
         ],
       ),
     );

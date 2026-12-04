@@ -1,1576 +1,1021 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../app/desktop_shell.dart';
+import 'package:intl/intl.dart';
 import '../../../app/providers.dart';
 import '../../../core/motion/motion.dart';
+import '../../../core/network/api_envelope.dart';
 import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
-import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
-import '../../../shared/models/attempt_models.dart';
+import '../state/campus_feeds.dart';
 import '../../../shared/models/parking_models.dart';
-import '../../../shared/models/spec_2026_models.dart';
-import '../../access_logs/presentation/report_export_dialog.dart';
+import '../../parking_management/presentation/lot_blueprint_canvas.dart';
+import 'campus_aerial_painter.dart';
 import 'campus_tactical_map.dart';
 import 'overview_charts.dart';
-import 'spatial_glass.dart';
 
-/// View 2: `Overview` — Full-bleed Spatial Command-Center Canvas inspired by
-/// the Vinora OS reference adapted into BatStateU Crimson + Pure OLED / Porcelain.
+enum _Lens { parking, activity, reviews, health }
+
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SentryPalette.of(context);
-    final sysState = ref.watch(sentryScenarioProvider);
-    final opsState = ref.watch(desktopOpsControllerProvider);
-    final config = ref.watch(appConfigProvider);
-    final isAdmin =
-        ref.watch(authControllerProvider.select((s) => s.role.isAdmin));
-    final kpis = sysState.computeDashboardKpis();
-    final lotSummaries = sysState.computeLotSummaries();
-    final hasLiveSnapshot = !config.isReal ||
-        sysState.spaces.isNotEmpty ||
-        sysState.visits.isNotEmpty ||
-        sysState.devices.isNotEmpty;
-    final awaitingLotTelemetry = config.isReal && sysState.spaces.isEmpty;
-    final activeAttempt = _pickFocusAttempt(sysState.activeLaneAttempts.values);
-    final occupancyRatio = kpis.totalCampusSpaces > 0
-        ? (1.0 - (kpis.trulyAvailableSpaces / kpis.totalCampusSpaces))
-            .clamp(0.0, 1.0)
-        : 0.0;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final desktopSpatial =
-            constraints.maxWidth >= 1020 && constraints.maxHeight >= 640;
-
-        if (!desktopSpatial) {
-          return _CompactSpatialOverview(
-            sysState: sysState,
-            kpis: kpis,
-            lotSummaries: lotSummaries,
-            hasLiveSnapshot: hasLiveSnapshot,
-            awaitingLotTelemetry: awaitingLotTelemetry,
-            isRealMode: config.isReal,
-            activeAttempt: activeAttempt,
-            occupancyRatio: occupancyRatio,
-            onInspectLot: (lot) => _showLotDetails(context, ref, lot),
-          );
-        }
-
-        final rightPanelW = constraints.maxWidth >= 1380 ? 412.0 : 356.0;
-        final mapOverlayHeader = Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _FloatingSearchPill(
-              onTap: () => showCommandPalette(context, ref),
-            ),
-            if (config.isReal)
-              _GlassActionButton(
-                key: const Key('overview_retry_button'),
-                icon: Icons.refresh_rounded,
-                label: 'Retry',
-                onPressed: () {
-                  ref
-                      .read(sentryScenarioProvider.notifier)
-                      .refreshRealSnapshot();
-                },
-              ),
-            const SpatialGlass(
-              radius: 999,
-              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: ExportReportMenuButton(
-                buttonKey: Key('overview_export_report_button'),
-                defaultScope: ReportExportScope.parkingUtilization,
-              ),
-            ),
-            _GlassActionButton(
-              icon: Icons.videocam_outlined,
-              label: 'Gate lanes',
-              onPressed: () {
-                ref.read(monitoringSubTabProvider.notifier).state = 0;
-                ref.read(selectedDesktopTabProvider.notifier).state =
-                    DesktopNavTab.monitoring;
-              },
-            ),
-          ],
-        );
-
-        final rightColumn = Positioned(
-          top: 18,
-          right: 18,
-          bottom: 18,
-          width: rightPanelW,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (config.isReal && sysState.lastRealApiError != null) ...[
-                  SpatialGlass(
-                    strong: true,
-                    radius: 20,
-                    padding: const EdgeInsets.all(16),
-                    child: Callout(
-                      tone: PillTone.warn,
-                      icon: Icons.cloud_off_rounded,
-                      title: 'FastAPI backend unreachable',
-                      message:
-                          '${sysState.lastRealApiError!.code}: ${sysState.lastRealApiError!.message}',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                BentoReveal(
-                  index: 3,
-                  child: _CampusOverviewBentoPanel(
-                    kpis: kpis,
-                    activeLanesCount: sysState.activeLaneAttempts.length,
-                    hasLiveSnapshot: hasLiveSnapshot,
-                    awaitingLotTelemetry: awaitingLotTelemetry,
-                    occupancyRatio: occupancyRatio,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                BentoReveal(
-                  index: 4,
-                  child: _ActiveGateEncounterCard(
-                    attempt: activeAttempt,
-                    hasLiveSnapshot: hasLiveSnapshot,
-                    onJumpToGate: (laneId) {
-                      if (laneId != null) {
-                        ref.read(focusedLaneProvider.notifier).state = laneId;
-                      }
-                      ref.read(monitoringSubTabProvider.notifier).state = 0;
-                      ref.read(selectedDesktopTabProvider.notifier).state =
-                          DesktopNavTab.monitoring;
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                BentoReveal(
-                  index: 5,
-                  child: _RecentActivityGlassCard(
-                    events: sysState.recentActivityFeed,
-                    onlineDevices: kpis.onlineDevicesCount,
-                    totalDevices: kpis.totalDevicesCount,
-                    onViewAll: () {
-                      ref.read(monitoringSubTabProvider.notifier).state = 2;
-                      ref.read(selectedDesktopTabProvider.notifier).state =
-                          DesktopNavTab.monitoring;
-                    },
-                    onInspectDevices: () {
-                      ref.read(monitoringSubTabProvider.notifier).state = 3;
-                      ref.read(selectedDesktopTabProvider.notifier).state =
-                          DesktopNavTab.monitoring;
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                BentoReveal(
-                  index: 6,
-                  child: _SystemHealthGlassCard(
-                    health: opsState.systemHealth,
-                    onlineDevices: kpis.onlineDevicesCount,
-                    totalDevices: kpis.totalDevicesCount,
-                    hasLiveSnapshot: hasLiveSnapshot,
-                    canRetryDeadLetters: isAdmin,
-                    onRetryDeadLetter: (id) async {
-                      final actor = ref.read(authControllerProvider).profile;
-                      if (actor == null) return;
-                      await ref
-                          .read(desktopOpsControllerProvider.notifier)
-                          .retryDeadLetter(id, actor: actor);
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-
-        final bottomChartsRow = Positioned(
-          left: 18,
-          bottom: 18,
-          right: rightPanelW + 30,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                flex: 46,
-                child: BentoReveal(
-                  index: 1,
-                  child: CampusMixDonutCard(
-                    lotSummaries: lotSummaries,
-                    spaces: sysState.spaces,
-                    hasLiveSnapshot:
-                        !awaitingLotTelemetry && sysState.spaces.isNotEmpty,
-                    onOpenParking: () {
-                      ref.read(selectedDesktopTabProvider.notifier).state =
-                          DesktopNavTab.parking;
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                flex: 54,
-                child: BentoReveal(
-                  index: 2,
-                  child: GateActivityBarChartCard(
-                    visits: sysState.visits,
-                    attemptHistory: sysState.attemptHistory,
-                    hasLiveSnapshot: hasLiveSnapshot,
-                    onExpand: () {
-                      ref.read(monitoringSubTabProvider.notifier).state = 2;
-                      ref.read(selectedDesktopTabProvider.notifier).state =
-                          DesktopNavTab.monitoring;
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(26),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: p.lotGround,
-                borderRadius: BorderRadius.circular(26),
-                border: Border.all(color: p.line, width: 1),
-              ),
-              child: SizedBox(
-                width: double.infinity,
-                height: double.infinity,
-                child: CampusTacticalMap(
-                  lotSummaries: lotSummaries,
-                  allSpaces: sysState.spaces,
-                  awaitingTelemetry: awaitingLotTelemetry,
-                  playInsets: EdgeInsets.fromLTRB(
-                    20,
-                    118,
-                    rightPanelW + 28,
-                    242,
-                  ),
-                  layerPillsRight: rightPanelW + 28,
-                  layerPillsTop: 74,
-                  headerOverlay: mapOverlayHeader,
-                  onInspectLotDetails: (lot) =>
-                      _showLotDetails(context, ref, lot),
-                  onOpenLotBlueprint: (lotCode) {
-                    ref.read(selectedParkingLotProvider.notifier).state =
-                        lotCode;
-                    ref.read(selectedDesktopTabProvider.notifier).state =
-                        DesktopNavTab.parking;
-                  },
-                  panels: [
-                    bottomChartsRow,
-                    rightColumn,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  static AttemptDto? _pickFocusAttempt(Iterable<AttemptDto> attempts) {
-    if (attempts.isEmpty) return null;
-    for (final a in attempts) {
-      if (a.state == 'guard_review_required') return a;
-    }
-    for (final a in attempts) {
-      if (a.state == 'authorization_allowed') return a;
-    }
-    return attempts.first;
-  }
-
-  static void _showLotDetails(
-    BuildContext context,
-    WidgetRef ref,
-    LotSummaryDto lot,
-  ) {
-    showDetailsSheet<void>(
-      context,
-      frosted: true,
-      title: 'Lot ${lot.lotCode} · ${lot.lotName}',
-      subtitle: 'Near ${lot.nearestLandmark} · ${lot.totalSpaces} bays total',
-      builder: (ctx) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (lot.conflictCount > 0) ...[
-              Callout(
-                tone: PillTone.err,
-                icon: Icons.report_problem_outlined,
-                title: '${lot.conflictCount} occupancy conflict detected',
-                message:
-                    'Camera occupancy disagrees with backend assignment. '
-                    'Check the Parking map to resolve.',
-              ),
-              const SizedBox(height: 16),
-            ],
-            const SectionHeader(
-              title: 'Overhead camera reading',
-              subtitle: 'What the lot camera physically sees right now.',
-            ),
-            const SizedBox(height: 10),
-            KeyValueRow(
-              label: 'Empty bays',
-              value: '${lot.physicalAvailable}',
-              mono: true,
-              trailing: const StatusPill(label: 'Empty', tone: PillTone.ok),
-            ),
-            KeyValueRow(
-              label: 'Occupied bays',
-              value: '${lot.physicalOccupied}',
-              mono: true,
-              trailing:
-                  const StatusPill(label: 'Occupied', tone: PillTone.crimson),
-            ),
-            KeyValueRow(
-              label: 'Unknown / stale',
-              value: '${lot.physicalUnknownOrStale}',
-              mono: true,
-              trailing:
-                  const StatusPill(label: 'Unknown', tone: PillTone.neutral),
-            ),
-            const SizedBox(height: 20),
-            const SectionHeader(
-              title: 'Backend reservation state',
-              subtitle: 'Holds and confirmed visits managed by FastAPI.',
-            ),
-            const SizedBox(height: 10),
-            KeyValueRow(
-              label: 'Open (unassigned)',
-              value: '${lot.allocationUnassigned}',
-              mono: true,
-              trailing: const StatusPill(label: 'Open', tone: PillTone.ok),
-            ),
-            KeyValueRow(
-              label: 'Held at gate (30s)',
-              value: '${lot.allocationHeld}',
-              mono: true,
-              trailing: const StatusPill(label: 'Held', tone: PillTone.warn),
-            ),
-            KeyValueRow(
-              label: 'Assigned to visit',
-              value: '${lot.allocationAssigned}',
-              mono: true,
-              trailing:
-                  const StatusPill(label: 'Assigned', tone: PillTone.crimson),
-            ),
-          ],
-        );
-      },
-      actionsBuilder: (ctx) => [
-        FilledButton.icon(
-          onPressed: () {
-            Navigator.of(ctx).maybePop();
-            ref.read(selectedParkingLotProvider.notifier).state = lot.lotCode;
-            ref.read(selectedDesktopTabProvider.notifier).state =
-                DesktopNavTab.parking;
-          },
-          icon: const Icon(Icons.map_outlined, size: 18),
-          label: const Text('Open in Parking map'),
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Compact / Narrow Viewport Fallback (< 1020px or height < 640px)
-// ---------------------------------------------------------------------------
-
-class _CompactSpatialOverview extends ConsumerWidget {
-  final dynamic sysState;
-  final dynamic kpis;
-  final List<LotSummaryDto> lotSummaries;
-  final bool hasLiveSnapshot;
-  final bool awaitingLotTelemetry;
-  final bool isRealMode;
-  final AttemptDto? activeAttempt;
-  final double occupancyRatio;
-  final ValueChanged<LotSummaryDto> onInspectLot;
-
-  const _CompactSpatialOverview({
-    required this.sysState,
-    required this.kpis,
-    required this.lotSummaries,
-    required this.hasLiveSnapshot,
-    required this.awaitingLotTelemetry,
-    required this.isRealMode,
-    required this.activeAttempt,
-    required this.occupancyRatio,
-    required this.onInspectLot,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = SentryPalette.of(context);
-    return ScreenScaffold(
-      children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _FloatingSearchPill(onTap: () => showCommandPalette(context, ref)),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (isRealMode)
-                  OutlinedButton.icon(
-                    key: const Key('overview_retry_button'),
-                    onPressed: () {
-                      ref
-                          .read(sentryScenarioProvider.notifier)
-                          .refreshRealSnapshot();
-                    },
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Retry'),
-                  ),
-                const ExportReportMenuButton(
-                  buttonKey: Key('overview_export_report_button'),
-                  defaultScope: ReportExportScope.parkingUtilization,
-                ),
-                FilledButton.icon(
-                  onPressed: () {
-                    ref.read(selectedDesktopTabProvider.notifier).state =
-                        DesktopNavTab.parking;
-                  },
-                  icon: const Icon(Icons.local_parking_rounded, size: 18),
-                  label: const Text('Parking map'),
-                ),
-              ],
-            ),
-          ],
-        ),
-        if (isRealMode && sysState.lastRealApiError != null) ...[
-          const SizedBox(height: 14),
-          Callout(
-            tone: PillTone.warn,
-            icon: Icons.cloud_off_rounded,
-            title: 'FastAPI backend unreachable',
-            message:
-                '${sysState.lastRealApiError!.code}: ${sysState.lastRealApiError!.message}',
-          ),
-        ],
-        const SizedBox(height: 16),
-        SizedBox(
-          height: 410,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: p.lotGround,
-                border: Border.all(color: p.line),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: CampusTacticalMap(
-                lotSummaries: lotSummaries,
-                allSpaces: sysState.spaces as List<SpaceDto>,
-                awaitingTelemetry: awaitingLotTelemetry,
-                compact: true,
-                layerPillsTop: 14,
-                playInsets: const EdgeInsets.fromLTRB(16, 68, 16, 22),
-                onInspectLotDetails: onInspectLot,
-                onOpenLotBlueprint: (lotCode) {
-                  ref.read(selectedParkingLotProvider.notifier).state = lotCode;
-                  ref.read(selectedDesktopTabProvider.notifier).state =
-                      DesktopNavTab.parking;
-                },
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        _CampusOverviewBentoPanel(
-          kpis: kpis,
-          activeLanesCount: (sysState.activeLaneAttempts as Map).length,
-          hasLiveSnapshot: hasLiveSnapshot,
-          awaitingLotTelemetry: awaitingLotTelemetry,
-          occupancyRatio: occupancyRatio,
-        ),
-        const SizedBox(height: 16),
-        CampusMixDonutCard(
-          lotSummaries: lotSummaries,
-          spaces: sysState.spaces as List<SpaceDto>,
-          hasLiveSnapshot:
-              !awaitingLotTelemetry && (sysState.spaces as List).isNotEmpty,
-          onOpenParking: () {
-            ref.read(selectedDesktopTabProvider.notifier).state =
-                DesktopNavTab.parking;
-          },
-        ),
-        const SizedBox(height: 16),
-        GateActivityBarChartCard(
-          visits: sysState.visits,
-          attemptHistory: sysState.attemptHistory,
-          hasLiveSnapshot: hasLiveSnapshot,
-        ),
-        const SizedBox(height: 16),
-        _ActiveGateEncounterCard(
-          attempt: activeAttempt,
-          hasLiveSnapshot: hasLiveSnapshot,
-          onJumpToGate: (laneId) {
-            if (laneId != null) {
-              ref.read(focusedLaneProvider.notifier).state = laneId;
-            }
-            ref.read(monitoringSubTabProvider.notifier).state = 0;
-            ref.read(selectedDesktopTabProvider.notifier).state =
-                DesktopNavTab.monitoring;
-          },
-        ),
-        const SizedBox(height: 16),
-        _RecentActivityGlassCard(
-          events: sysState.recentActivityFeed as List<String>,
-          onlineDevices: kpis.onlineDevicesCount as int,
-          totalDevices: kpis.totalDevicesCount as int,
-          onViewAll: () {
-            ref.read(monitoringSubTabProvider.notifier).state = 2;
-            ref.read(selectedDesktopTabProvider.notifier).state =
-                DesktopNavTab.monitoring;
-          },
-          onInspectDevices: () {
-            ref.read(monitoringSubTabProvider.notifier).state = 3;
-            ref.read(selectedDesktopTabProvider.notifier).state =
-                DesktopNavTab.monitoring;
-          },
-        ),
-        const SizedBox(height: 16),
-        _SystemHealthGlassCard(
-          health: ref.watch(desktopOpsControllerProvider).systemHealth,
-          onlineDevices: kpis.onlineDevicesCount as int,
-          totalDevices: kpis.totalDevicesCount as int,
-          hasLiveSnapshot: hasLiveSnapshot,
-          canRetryDeadLetters:
-              ref.watch(authControllerProvider.select((s) => s.role.isAdmin)),
-          onRetryDeadLetter: (id) async {
-            final actor = ref.read(authControllerProvider).profile;
-            if (actor == null) return;
-            await ref
-                .read(desktopOpsControllerProvider.notifier)
-                .retryDeadLetter(id, actor: actor);
-          },
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Top-left Search Bar & Frosted Glass Action Pill
-// ---------------------------------------------------------------------------
-
-class _FloatingSearchPill extends StatelessWidget {
-  final VoidCallback onTap;
-  const _FloatingSearchPill({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        key: const Key('overview_floating_search_bar'),
-        onTap: onTap,
-        child: SpatialGlass(
-          strong: true,
-          radius: 999,
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.search_rounded, size: 18, color: p.crimson),
-              const SizedBox(width: 10),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 230),
-                child: Text(
-                  'Search lot, bay, plate, or driver...',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: SentryTheme.sansFontFamily,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: p.slate,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: p.subtle,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: p.line),
-                ),
-                child: Text(
-                  'Ctrl+K',
-                  style: SentryTheme.mono(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: p.muted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GlassActionButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onPressed;
-
-  const _GlassActionButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onPressed,
-        child: SpatialGlass(
-          strong: true,
-          radius: 999,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: p.text),
-              const SizedBox(width: 7),
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: SentryTheme.sansFontFamily,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: p.text,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Card A — Campus Overview 2×2 Micro-Cards (Vinora "Vintage Overview" style)
-// ---------------------------------------------------------------------------
-
-class _CampusOverviewBentoPanel extends ConsumerWidget {
-  final dynamic kpis;
-  final int activeLanesCount;
-  final bool hasLiveSnapshot;
-  final bool awaitingLotTelemetry;
-  final double occupancyRatio;
-
-  const _CampusOverviewBentoPanel({
-    required this.kpis,
-    required this.activeLanesCount,
-    required this.hasLiveSnapshot,
-    required this.awaitingLotTelemetry,
-    required this.occupancyRatio,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = SentryPalette.of(context);
-    final entries = kpis.entriesTodayCount as int;
-    final exits = kpis.exitsTodayCount as int;
-    final inside = kpis.activeVisitsCount as int;
-    final holds = kpis.activeHoldsAwaitingPassageCount as int;
-    final reviews = kpis.pendingGuardReviewsCount as int;
-
-    return SpatialGlass(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Campus overview',
-                  style: panelTitleStyle(p, size: 20),
-                ),
-              ),
-              GlassIconButton(
-                icon: Icons.north_east_rounded,
-                tooltip: 'Open parking map',
-                onPressed: () {
-                  ref.read(selectedDesktopTabProvider.notifier).state =
-                      DesktopNavTab.parking;
-                },
-                size: 34,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: GlassTile(
-                  height: 132,
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                  onTap: () {
-                    ref.read(monitoringSubTabProvider.notifier).state = 2;
-                    ref.read(selectedDesktopTabProvider.notifier).state =
-                        DesktopNavTab.monitoring;
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Confirmed inside',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tileLabelStyle(p),
-                            ),
-                          ),
-                          Icon(Icons.directions_car_filled_outlined,
-                              size: 16, color: p.muted),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: BigFigure(
-                              value: hasLiveSnapshot
-                                  ? AnimatedCount(
-                                      value: inside,
-                                      style: bigFigureStyle(p, size: 28),
-                                    )
-                                  : Text('—',
-                                      style: bigFigureStyle(p,
-                                          size: 28, color: p.muted)),
-                              unit: hasLiveSnapshot ? 'parked' : null,
-                            ),
-                          ),
-                          if (hasLiveSnapshot) ...[
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: SoftChip(
-                                  holds > 0 ? '$holds held' : 'Clear',
-                                  tone: holds > 0
-                                      ? SoftChipTone.warn
-                                      : SoftChipTone.ok,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const Spacer(),
-                      if (!hasLiveSnapshot)
-                        Text(
-                          'Awaiting backend connection',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(fontSize: 11),
-                        )
-                      else
-                        MiniSparkline(
-                          points: [
-                            1.0,
-                            (inside + 1).toDouble(),
-                            (entries + 1).toDouble(),
-                            (exits + inside + 2).toDouble(),
-                            (inside + holds + 2).toDouble(),
-                          ],
-                          color: SentryColors.crimson,
-                          active: true,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GlassTile(
-                  height: 132,
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                  onTap: () {
-                    ref.read(monitoringSubTabProvider.notifier).state = 0;
-                    ref.read(selectedDesktopTabProvider.notifier).state =
-                        DesktopNavTab.monitoring;
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Active gate lanes',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tileLabelStyle(p),
-                            ),
-                          ),
-                          Icon(Icons.videocam_outlined,
-                              size: 16, color: p.muted),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: hasLiveSnapshot
-                                ? AnimatedCount(
-                                    value: activeLanesCount,
-                                    style: bigFigureStyle(p, size: 28),
-                                  )
-                                : Text('—',
-                                    style: bigFigureStyle(p,
-                                        size: 28, color: p.muted)),
-                          ),
-                          if (hasLiveSnapshot) ...[
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: SoftChip(
-                                  activeLanesCount > 0
-                                      ? '$activeLanesCount active'
-                                      : 'Standby',
-                                  tone: activeLanesCount > 0
-                                      ? SoftChipTone.ok
-                                      : SoftChipTone.neutral,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const Spacer(),
-                      if (!hasLiveSnapshot)
-                        Text(
-                          'Awaiting backend connection',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(fontSize: 11),
-                        )
-                      else
-                        LollipopStemMicroChart(
-                          values: [
-                            0.45,
-                            0.72,
-                            0.62,
-                            activeLanesCount > 0 ? 0.96 : 0.4,
-                            0.55,
-                            0.48,
-                          ],
-                          maxLabel: 'Max 4',
-                          accentColor: SentryColors.crimson,
-                          active: true,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: GlassTile(
-                  height: 132,
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                  onTap: () {
-                    ref.read(monitoringSubTabProvider.notifier).state = 1;
-                    ref.read(selectedDesktopTabProvider.notifier).state =
-                        DesktopNavTab.monitoring;
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Pending reviews',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tileLabelStyle(p),
-                            ),
-                          ),
-                          Icon(Icons.fact_check_outlined,
-                              size: 16, color: p.muted),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: hasLiveSnapshot
-                                ? AnimatedCount(
-                                    value: reviews,
-                                    style: bigFigureStyle(p, size: 28),
-                                  )
-                                : Text('—',
-                                    style: bigFigureStyle(p,
-                                        size: 28, color: p.muted)),
-                          ),
-                          if (hasLiveSnapshot) ...[
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: SoftChip(
-                                  reviews > 0 ? 'Needs guard' : 'Clear',
-                                  tone: reviews > 0
-                                      ? SoftChipTone.warn
-                                      : SoftChipTone.ok,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const Spacer(),
-                      if (!hasLiveSnapshot)
-                        Text(
-                          'Awaiting backend connection',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(fontSize: 11),
-                        )
-                      else
-                        MiniSparkline(
-                          showDotGrid: true,
-                          points: [
-                            2.0,
-                            3.0,
-                            reviews + 2.0,
-                            (reviews + 1).toDouble(),
-                            reviews.toDouble(),
-                          ],
-                          color: reviews > 0 ? p.warn : p.ok,
-                          active: true,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GlassTile(
-                  height: 132,
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                  onTap: () {
-                    ref.read(selectedDesktopTabProvider.notifier).state =
-                        DesktopNavTab.parking;
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Campus capacity',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tileLabelStyle(p),
-                            ),
-                          ),
-                          Icon(Icons.donut_large_rounded,
-                              size: 16, color: p.muted),
-                        ],
-                      ),
-                      const Spacer(),
-                      if (!hasLiveSnapshot) ...[
-                        Center(
-                          child: Text(
-                            '—',
-                            style:
-                                bigFigureStyle(p, size: 28, color: p.muted),
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          'Awaiting backend connection',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(fontSize: 11),
-                        ),
-                      ] else
-                        Center(
-                          child: CapacityRadialGauge(
-                            ratio: occupancyRatio,
-                            active: !awaitingLotTelemetry,
-                            activeColor: occupancyRatio > 0.85
-                                ? SentryColors.crimson
-                                : occupancyRatio > 0.65
-                                    ? p.warn
-                                    : SentryColors.crimson,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Card B — Active Gate Encounter (Vinora "Harvest order · Rows picked 3/4")
-// ---------------------------------------------------------------------------
-
-class _ActiveGateEncounterCard extends StatelessWidget {
-  final AttemptDto? attempt;
-  final bool hasLiveSnapshot;
-  final ValueChanged<String?> onJumpToGate;
-
-  const _ActiveGateEncounterCard({
-    required this.attempt,
-    required this.hasLiveSnapshot,
-    required this.onJumpToGate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final a = attempt;
-
-    if (a == null) {
-      return SpatialGlass(
-        radius: 24,
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: p.subtle,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.videocam_outlined, color: p.muted, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Active gate lane',
-                      style: panelTitleStyle(p, size: 16)),
-                  Text(
-                    hasLiveSnapshot
-                        ? 'All 4 gate lanes idle · monitoring'
-                        : 'Awaiting live gate feed',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            GlassIconButton(
-              icon: Icons.north_east_rounded,
-              tooltip: 'Inspect gate lanes',
-              onPressed: () => onJumpToGate(null),
-              size: 34,
-            ),
-          ],
-        ),
+    final parking = ref.watch(campusBaysProvider);
+    final gates = ref.watch(campusGateEventsProvider);
+    final queue = ref.watch(campusReviewsProvider);
+    final mock = ref.watch(appConfigProvider).isMock;
+    final lots = campusLotSummaries(parking.valueOrNull ?? []);
+    final health =
+        ref.watch(desktopOpsControllerProvider.select((s) => s.systemHealth));
+    final parkingReady = parking.valueOrNull != null;
+    final failures =
+        health.deadLetters.where((d) => d.status == 'failed').length;
+    final reviews = queue.valueOrNull?.total;
+    final latest = gates.valueOrNull?.firstOrNull;
+    final degraded = parking.hasError || gates.hasError || queue.hasError;
+    void inspect(_Lens lens, {String? lot, Offset? anchor}) {
+      if (lens == _Lens.parking && lot != null) {
+        _showAnchoredLotPopover(context, lotCode: lot, anchor: anchor);
+        return;
+      }
+      final title = switch (lens) {
+        _Lens.parking => 'Parking capacity',
+        _Lens.activity => 'Gate activity',
+        _Lens.reviews => 'Pending reviews',
+        _Lens.health => 'System health',
+      };
+      showDetailsSheet<void>(
+        context,
+        title: title,
+        width: 520,
+        builder: (_) => _Inspector(lens: lens, lot: lot),
       );
     }
 
-    final stage = a.currentStageNumber.clamp(1, 6);
-    final litSegments = (stage / 6 * 4).ceil().clamp(1, 4);
-    final pct = ((stage / 6) * 100).round();
-
-    return SpatialGlass(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${_humanLaneName(a.laneId)} · ${a.spaceCode ?? 'Gate check'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: SentryTheme.sansFontFamily,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: p.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        PlateBadge(
-                          plateText: a.plateText,
-                          rfidUid: a.rfidUid,
-                          isCompact: true,
-                        ),
-                        if (a.faceSimilarityScore != null)
-                          SoftChip(
-                            'ArcFace ${a.faceSimilarityScore!.toStringAsFixed(2)}',
-                            tone: SoftChipTone.neutral,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              GlassIconButton(
-                icon: Icons.videocam_outlined,
-                tooltip: 'Open in Live Gates',
-                onPressed: () => onJumpToGate(a.laneId),
-                size: 36,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final role = ref.watch(authControllerProvider).role;
+    final header = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Verification stage $stage/6',
-                style: TextStyle(
-                  fontFamily: SentryTheme.sansFontFamily,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: p.slate,
-                ),
-              ),
-              Text(
-                '$pct%',
-                style: SentryTheme.mono(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                'Campus overview',
+                style: SentryTheme.display(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.6,
                   color: p.text,
                 ),
               ),
+              const SizedBox(height: 4),
+              Text(
+                degraded
+                    ? 'Some campus feeds are unavailable'
+                    : DateFormat('EEEE, d MMMM yyyy')
+                        .format(ManilaTime.toManila(DateTime.now())),
+                style: TextStyle(
+                  color: degraded ? p.warnText : p.muted,
+                  fontSize: 13.5,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (var i = 0; i < 4; i++) ...[
-                if (i > 0) const SizedBox(width: 6),
+        ),
+        if (!mock)
+          OutlinedButton.icon(
+            key: const Key('overview_retry_button'),
+            onPressed: () {
+              ref.read(campusOverviewRevisionProvider.notifier).state++;
+              ref
+                  .read(desktopOpsControllerProvider.notifier)
+                  .refreshRealOpsSnapshot();
+            },
+            icon: const Icon(Icons.refresh_rounded, size: 17),
+            label: const Text('Refresh'),
+          ),
+      ],
+    );
+    final map = CampusTacticalMap(
+      onInspect: (code, anchor) =>
+          inspect(_Lens.parking, lot: code, anchor: anchor),
+      onOpenParkingMap: DesktopNavTab.parking.isVisibleFor(role)
+          ? () => ref.read(selectedDesktopTabProvider.notifier).state =
+              DesktopNavTab.parking
+          : null,
+    );
+    final directory = _LotDirectory(
+      lots: lots,
+      ready: parkingReady,
+      onInspect: (code, anchor) =>
+          inspect(_Lens.parking, lot: code, anchor: anchor),
+      onSummary: () => inspect(_Lens.parking),
+    );
+    final signals = [
+      _Signal(
+        icon: Icons.swap_vert_rounded,
+        title: 'Gate activity',
+        value: latest != null
+            ? (latest.label.isNotEmpty
+                ? latest.label
+                : 'Latest event received')
+            : (gates.valueOrNull != null
+                ? 'No recent activity'
+                : 'Awaiting gate data'),
+        onTap: () => inspect(_Lens.activity),
+      ),
+      _Signal(
+        icon: Icons.fact_check_outlined,
+        title: 'Review queue',
+        value: reviews != null
+            ? (reviews == 0 ? 'Queue clear' : '$reviews pending')
+            : 'Awaiting review data',
+        onTap: () => inspect(_Lens.reviews),
+      ),
+      _Signal(
+        key: const Key('dashboard_system_health_card'),
+        icon: Icons.sensors_rounded,
+        title: 'System health',
+        value: failures > 0
+            ? '$failures failed deliveries'
+            : switch (health.overallStatus) {
+                'healthy' => 'Healthy',
+                'degraded' => 'Degraded',
+                _ => 'Awaiting telemetry'
+              },
+        onTap: () => inspect(_Lens.health),
+      ),
+    ];
+    return LayoutBuilder(builder: (context, b) {
+      final wide = b.maxWidth >= 780 &&
+          b.maxHeight >= 530 &&
+          MediaQuery.textScalerOf(context).scale(16) <= 20;
+      final winW = MediaQuery.sizeOf(context).width;
+      final pad = winW < 640 ? 16.0 : (winW < 1320 ? 24.0 : 32.0);
+      final signalBar = Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF141417),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: p.isDark ? p.line : const Color(0xFF27272E),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          type: MaterialType.transparency,
+          child: b.maxWidth >= 650
+              ? IntrinsicHeight(
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < signals.length; i++) ...[
+                        if (i > 0)
+                          const VerticalDivider(
+                            color: Colors.white12,
+                            width: 1,
+                            indent: 14,
+                            endIndent: 14,
+                          ),
+                        Expanded(child: signals[i]),
+                      ],
+                    ],
+                  ),
+                )
+              : Column(children: signals),
+        ),
+      );
+      if (!wide) {
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1480),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(pad, 20, pad, 32),
+              children: [
+                header,
+                const SizedBox(height: 18),
+                SizedBox(height: 356, child: map),
+                const SizedBox(height: 18),
+                directory,
+                const SizedBox(height: 16),
+                signalBar,
+              ],
+            ),
+          ),
+        );
+      }
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1480),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(pad, 22, pad, 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: 18),
                 Expanded(
-                  child: AnimatedContainer(
-                    duration: SentryMotion.of(
-                        context, const Duration(milliseconds: 220)),
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: i < litSegments
-                          ? SentryColors.crimson
-                          : (p.isDark
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFF0F172A)
-                                  .withValues(alpha: 0.08)),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(flex: 7, child: map),
+                      const SizedBox(width: 18),
+                      SizedBox(
+                        width: (b.maxWidth * .31).clamp(260.0, 394.0),
+                        child: directory,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                signalBar,
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _Signal extends StatefulWidget {
+  final IconData icon;
+  final String title, value;
+  final VoidCallback onTap;
+  const _Signal({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onTap,
+  });
+
+  @override
+  State<_Signal> createState() => _SignalState();
+}
+
+class _SignalState extends State<_Signal> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 150)),
+            color: _hover
+                ? Colors.white.withValues(alpha: 0.07)
+                : Colors.transparent,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            child: Row(
+              children: [
+                Icon(
+                  widget.icon,
+                  color: _hover
+                      ? SentryColors.crimsonDarkAccent
+                      : const Color(0xffe9e3e4),
+                  size: 22,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.title,
+                        style: TextStyle(
+                          color: _hover
+                              ? Colors.white.withValues(alpha: 0.88)
+                              : const Color(0xffd3d3d7),
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        widget.value,
+                        style: SentryTheme.display(
+                          fontSize: 16,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                AnimatedPadding(
+                  duration: SentryMotion.of(
+                      context, const Duration(milliseconds: 150)),
+                  padding: EdgeInsets.only(right: _hover ? 0 : 3),
+                  child: Icon(
+                    Icons.chevron_right,
+                    color: _hover ? Colors.white : Colors.white70,
+                    size: 16,
                   ),
                 ),
               ],
-            ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
+}
 
-  static String _humanLaneName(String laneId) {
-    switch (laneId) {
-      case 'lane-car-in':
-        return 'North Car Entry';
-      case 'lane-car-out':
-        return 'North Car Exit';
-      case 'lane-moto-in':
-        return 'Motorcycle Entry';
-      case 'lane-moto-out':
-        return 'Motorcycle Exit';
-      default:
-        return laneId;
+class _LotDirectory extends StatelessWidget {
+  final List<LotSummaryDto> lots;
+  final bool ready;
+  final void Function(String lotCode, Offset? anchor) onInspect;
+  final VoidCallback onSummary;
+  const _LotDirectory({
+    required this.lots,
+    required this.ready,
+    required this.onInspect,
+    required this.onSummary,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    final formal = lots.where((l) => !l.isOverflow);
+    final total = formal.fold(0, (sum, l) => sum + l.totalSpaces);
+    final free = formal.fold(0, (sum, l) => sum + l.trulyAvailableSpaces);
+    final unknown = formal.fold(0, (n, l) => n + l.physicalUnknownOrStale);
+    Widget lotRow(LotSummaryDto l) => _DirectoryLotRow(
+          key: Key('directory_${l.lotCode}'),
+          lot: l,
+          ready: ready,
+          onInspect: onInspect,
+        );
+    Widget content(bool bounded) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(children: [
+                Expanded(
+                    child: Text('Parking availability',
+                        style: SentryTheme.display(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            color: p.text))),
+                IconButton(
+                    tooltip: 'View capacity breakdown',
+                    onPressed: onSummary,
+                    icon: const Icon(Icons.pie_chart_outline_rounded, size: 18))
+              ]),
+              Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(ready && total > 0 ? '$free' : '—',
+                        style: SentryTheme.display(
+                            fontSize: 44,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                            letterSpacing: -2)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: Text(
+                            ready && total > 0
+                                ? 'of $total mapped bays free'
+                                : (ready
+                                    ? 'No mapped bays'
+                                    : 'Awaiting parking lot telemetry'),
+                            style: TextStyle(color: p.slate))),
+                  ]),
+              if (ready && total > 0) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: SizedBox(
+                        height: 7,
+                        child: Row(children: [
+                          if (free > 0)
+                            Expanded(
+                                flex: free,
+                                child: const ColoredBox(
+                                    color: SentryColors.crimson,
+                                    child: SizedBox.expand())),
+                          if (total - free - unknown > 0)
+                            Expanded(
+                                flex: total - free - unknown,
+                                child: ColoredBox(
+                                    color: p.muted.withValues(alpha: 0.45),
+                                    child: const SizedBox.expand())),
+                          if (unknown > 0)
+                            Expanded(
+                                flex: unknown,
+                                child: ColoredBox(
+                                    color: p.line,
+                                    child: const SizedBox.expand())),
+                        ]))),
+                const SizedBox(height: 6),
+                Text(
+                    '${total - free - unknown} unavailable   ·   $unknown unknown',
+                    style: TextStyle(color: p.slate, fontSize: 12)),
+              ],
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              for (final l in lots) ...[
+                if (bounded)
+                  Expanded(child: lotRow(l))
+                else
+                  SizedBox(height: 52, child: lotRow(l))
+              ],
+            ]);
+    return Material(
+        color: p.card,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: p.line)),
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(builder: (context, b) {
+          return Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+              child: content(b.hasBoundedHeight));
+        }));
+  }
+}
+
+class _Inspector extends ConsumerWidget {
+  final _Lens lens;
+  final String? lot;
+  const _Inspector({required this.lens, this.lot});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    switch (lens) {
+      case _Lens.parking:
+        final parking = ref.watch(campusBaysProvider);
+        final spaces = parking.valueOrNull ?? [];
+        final lots = campusLotSummaries(spaces);
+        if (lot != null) {
+          final summary = lots.firstWhere((l) => l.lotCode == lot);
+          if (summary.isOverflow) {
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                      'Overflow parking south of CEAFA. Its position on the plan is approximate.'),
+                  if ((parking.valueOrNull != null) && summary.totalSpaces > 0)
+                    KeyValueRow(
+                        label: 'Reported availability',
+                        value: '${summary.trulyAvailableSpaces}'),
+                ]);
+          }
+          if (!(parking.valueOrNull != null)) {
+            return const Text('Awaiting parking lot telemetry');
+          }
+          final bays = spaces.where((s) => s.lotCode == lot).toList();
+          if (bays.isEmpty) {
+            return const Text('No bay records received for this lot.');
+          }
+          return _OverviewLotQuickMap(
+            lotCode: lot!,
+            summary: summary,
+            bays: bays,
+          );
+        }
+        return CampusMixDonutCard(
+            lotSummaries: lots,
+            spaces: spaces,
+            hasLiveSnapshot:
+                (parking.valueOrNull != null) && spaces.isNotEmpty);
+      case _Lens.activity:
+        final feed = ref.watch(campusGateEventsProvider);
+        final events = feed.valueOrNull;
+        if (events == null) {
+          return Text(feed.hasError
+              ? 'Gate history unavailable. Refresh the dashboard to retry.'
+              : 'Awaiting gate data');
+        }
+        if (events.isEmpty) {
+          return const Text('No recent gate activity');
+        }
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final e in events)
+                SentryRowTile(
+                    title: e.label,
+                    subtitle: [
+                      if (e.direction.isNotEmpty) e.direction,
+                      if (e.time != null) ManilaTime.formatDateTime(e.time)
+                    ].join(' · ')),
+            ]);
+      case _Lens.reviews:
+        final feed = ref.watch(campusReviewsProvider);
+        final queue = feed.valueOrNull;
+        if (queue == null) {
+          return Text(feed.hasError
+              ? 'Reviews unavailable. Refresh the dashboard to retry.'
+              : 'Awaiting review data');
+        }
+        if (queue.total == 0) {
+          return const Text('No pending reviews.');
+        }
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (queue.total > queue.rows.length)
+                Text(
+                    'Showing ${queue.rows.length} of ${queue.total} pending reviews'),
+              for (final r in queue.rows)
+                SentryRowTile(title: r.title, subtitle: r.reason),
+            ]);
+      case _Lens.health:
+        final health = ref.watch(desktopOpsControllerProvider).systemHealth;
+        final failures =
+            health.deadLetters.where((d) => d.status == 'failed').toList();
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              KeyValueRow(
+                  label: 'System',
+                  value: health.overallStatus == 'unknown'
+                      ? 'Awaiting telemetry'
+                      : health.overallStatus),
+              KeyValueRow(label: 'Scheduler', value: health.schedulerStatus),
+              if (failures.isNotEmpty)
+                Material(
+                  type: MaterialType.transparency,
+                  child: ExpansionTile(
+                    key: const Key('inspect_failed_deliveries'),
+                    title: Text('Failed deliveries (${failures.length})'),
+                    children: [
+                      for (final d in failures)
+                        SentryRowTile(
+                            title: d.recipient,
+                            subtitle: d.errorMessage,
+                            actions: [
+                              TextButton(
+                                  key: Key('dead_letter_retry_${d.id}'),
+                                  onPressed: () async {
+                                    final actor = ref
+                                        .read(authControllerProvider)
+                                        .profile;
+                                    if (actor?.role.isAdmin == true) {
+                                      await ref
+                                          .read(desktopOpsControllerProvider
+                                              .notifier)
+                                          .retryDeadLetter(d.id, actor: actor!);
+                                    }
+                                  },
+                                  child: const Text('Retry'))
+                            ])
+                    ]),
+                ),
+            ]);
     }
   }
 }
 
-// ---------------------------------------------------------------------------
-// Card C — Recent Gate Activity (Vinora "Recent Messages" clean 2-line list)
-// ---------------------------------------------------------------------------
+class _OverviewLotQuickMap extends ConsumerStatefulWidget {
+  final String lotCode;
+  final LotSummaryDto summary;
+  final List<SpaceDto> bays;
 
-class _RecentActivityGlassCard extends StatelessWidget {
-  final List<String> events;
-  final int onlineDevices;
-  final int totalDevices;
-  final VoidCallback onViewAll;
-  final VoidCallback onInspectDevices;
-
-  const _RecentActivityGlassCard({
-    required this.events,
-    required this.onlineDevices,
-    required this.totalDevices,
-    required this.onViewAll,
-    required this.onInspectDevices,
+  const _OverviewLotQuickMap({
+    required this.lotCode,
+    required this.summary,
+    required this.bays,
   });
+
+  @override
+  ConsumerState<_OverviewLotQuickMap> createState() =>
+      _OverviewLotQuickMapState();
+}
+
+class _OverviewLotQuickMapState extends ConsumerState<_OverviewLotQuickMap> {
+  String? _selectedCode;
 
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
-    final devicesHealthy = totalDevices > 0 && onlineDevices == totalDevices;
-
-    return SpatialGlass(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Recent gate activity',
-                  style: panelTitleStyle(p, size: 17),
-                ),
-              ),
-              if (totalDevices > 0)
-                GestureDetector(
-                  onTap: onInspectDevices,
-                  child: SoftChip(
-                    '$onlineDevices/$totalDevices online',
-                    tone: devicesHealthy
-                        ? SoftChipTone.ok
-                        : SoftChipTone.warn,
-                  ),
-                ),
-              const SizedBox(width: 4),
-              TextButton(
-                onPressed: onViewAll,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  minimumSize: const Size(0, 32),
-                ),
-                child: const Text('View all'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (events.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 10),
-              child: EmptyState(
-                icon: Icons.history_toggle_off_rounded,
-                title: 'No recent gate activity',
-                message: 'Live gate passage and review events will appear here.',
-              ),
-            )
-          else
-            for (var i = 0; i < events.take(3).length; i++) ...[
-              if (i > 0) const SizedBox(height: 8),
-              _ReadableActivityTile(raw: events[i], palette: p),
-            ],
-        ],
-      ),
+    final meta = kCampusParkingLots.firstWhere(
+      (m) => m.lotCode == widget.lotCode,
+      orElse: () => kCampusParkingLots.first,
     );
-  }
-}
+    final selected =
+        widget.bays.where((b) => b.spaceCode == _selectedCode).firstOrNull;
 
-class _ReadableActivityTile extends StatelessWidget {
-  final String raw;
-  final SentryPalette palette;
-  const _ReadableActivityTile({required this.raw, required this.palette});
+    String bayStatusLabel(SpaceDto bay) {
+      if (bay.hasOccupancyConflict) return 'Conflict';
+      if (bay.isUnknownOrStale) return 'Unknown';
+      if (bay.allocationStatus == 'held') return 'Held (30s)';
+      if (bay.isTrulyAvailableForAllocation) return 'Free';
+      if (bay.physicalStatus == 'occupied' ||
+          bay.allocationStatus == 'assigned') {
+        return 'Occupied';
+      }
+      return 'Unavailable';
+    }
 
-  @override
-  Widget build(BuildContext context) {
-    final parsed = _humanizeActivity(raw);
-    final (Color bg, Color fg, IconData icon) = switch (parsed.tone) {
-      SoftChipTone.ok => (palette.okTint, palette.ok, Icons.check_rounded),
-      SoftChipTone.warn => (
-          palette.warnTint,
-          palette.warnText,
-          Icons.visibility_outlined
-        ),
-      SoftChipTone.crimson => (
-          palette.errTint,
-          palette.errText,
-          Icons.warning_amber_rounded
-        ),
-      SoftChipTone.neutral => (palette.subtle, palette.slate, Icons.sensors_rounded),
-    };
-
-    return GlassTile(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-            child: Icon(icon, size: 17, color: fg),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                Text(
-                  parsed.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: SentryTheme.sansFontFamily,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: palette.text,
-                  ),
+                StatusPill(
+                  label: '${widget.summary.trulyAvailableSpaces} free',
+                  tone: widget.summary.trulyAvailableSpaces > 0
+                      ? PillTone.ok
+                      : PillTone.warn,
                 ),
-                Text(
-                  parsed.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: SentryTheme.sansFontFamily,
-                    fontSize: 12,
-                    color: palette.muted,
-                  ),
+                StatusPill(
+                  label: '${widget.summary.physicalOccupied} occupied',
+                  tone: PillTone.neutral,
                 ),
+                if (widget.summary.physicalUnknownOrStale > 0)
+                  StatusPill(
+                    label: '${widget.summary.physicalUnknownOrStale} unknown',
+                    tone: PillTone.neutral,
+                  ),
+                if (widget.summary.conflictCount > 0)
+                  StatusPill(
+                    label: '${widget.summary.conflictCount} conflicts',
+                    tone: PillTone.err,
+                  ),
               ],
             ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            'PHT',
-            style: SentryTheme.mono(fontSize: 10.5, color: palette.muted),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static ({String title, String subtitle, SoftChipTone tone}) _humanizeActivity(
-      String msg) {
-    final upper = msg.toUpperCase();
-    final parts = msg.split(':');
-    final source = parts.length > 1 ? parts.first.trim() : 'Gate event';
-    final detail = parts.length > 1 ? parts.sublist(1).join(':').trim() : msg;
-
-    final tone = (upper.contains('DENIED') ||
-            upper.contains('CONFLICT') ||
-            upper.contains('EXPIRED'))
-        ? SoftChipTone.crimson
-        : (upper.contains('CONFIRMED') || upper.contains('ALLOWED'))
-            ? SoftChipTone.ok
-            : SoftChipTone.warn;
-
-    String cleanSource = source
-        .replaceAll('GATE-NORTH/CAR-IN', 'North Car Entry')
-        .replaceAll('GATE-NORTH/MOTO-IN', 'Motorcycle Entry')
-        .replaceAll('GATE-NORTH/CAR-OUT', 'North Car Exit')
-        .replaceAll('LOT B1 OVERHEAD CAM', 'Lot B1 Camera');
-
-    return (
-      title: detail,
-      subtitle: cleanSource,
-      tone: tone,
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Card D — System Health & Failed Deliveries (Dead Letters)
-// ---------------------------------------------------------------------------
-
-class _SystemHealthGlassCard extends StatelessWidget {
-  final SystemHealthDto health;
-  final int onlineDevices;
-  final int totalDevices;
-  final bool hasLiveSnapshot;
-  final bool canRetryDeadLetters;
-  final Future<void> Function(String id) onRetryDeadLetter;
-
-  const _SystemHealthGlassCard({
-    required this.health,
-    required this.onlineDevices,
-    required this.totalDevices,
-    required this.hasLiveSnapshot,
-    required this.canRetryDeadLetters,
-    required this.onRetryDeadLetter,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final failedLetters =
-        health.deadLetters.where((d) => d.status == 'failed').toList();
-    final isHealthy =
-        health.overallStatus == 'healthy' && failedLetters.isEmpty;
-    final hasHealth =
-        hasLiveSnapshot && health.overallStatus != 'unknown';
-
-    return SpatialGlass(
-      key: const Key('dashboard_system_health_card'),
-      radius: 22,
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'System health',
-                  style: panelTitleStyle(p, size: 16.5),
-                ),
-              ),
-              SoftChip(
-                !hasHealth
-                    ? 'Awaiting telemetry'
-                    : (isHealthy ? 'Healthy' : 'Degraded'),
-                tone: !hasHealth
-                    ? SoftChipTone.neutral
-                    : (isHealthy ? SoftChipTone.ok : SoftChipTone.warn),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            !hasHealth
-                ? 'Scheduler & cameras awaiting connection'
-                : 'Scheduler ${health.schedulerStatus == 'running' ? 'running' : 'degraded'} · $onlineDevices/$totalDevices cameras online',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: p.muted,
-                  fontSize: 12.5,
-                ),
-          ),
-          if (failedLetters.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              'Failed Deliveries (${failedLetters.length})',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: p.warnText,
-                  ),
+            TextButton.icon(
+              key: const Key('overview_drawer_open_full_map_btn'),
+              onPressed: () {
+                Navigator.of(context).maybePop();
+                ref.read(lastParkingMapLotProvider.notifier).state =
+                    widget.lotCode;
+                ref.read(selectedParkingLotProvider.notifier).state =
+                    widget.lotCode;
+                ref.read(selectedDesktopTabProvider.notifier).state =
+                    DesktopNavTab.parking;
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Open full map'),
             ),
-            const SizedBox(height: 8),
-            for (var i = 0; i < failedLetters.length; i++) ...[
-              if (i > 0) const SizedBox(height: 8),
-              GlassTile(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Row(
+          ],
+        ),
+        const SizedBox(height: 12),
+        LotBlueprintCanvas(
+          lotMeta: meta,
+          lotSpaces: widget.bays,
+          selectedSpaceCode: _selectedCode,
+          awaitingTelemetry: false,
+          topInset: 14,
+          preferredHeight: 300,
+          onSelectSpace: (space) {
+            setState(() => _selectedCode = space.spaceCode);
+          },
+        ),
+        const SizedBox(height: 12),
+        SentryCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          color: p.subtle,
+          child: selected == null
+              ? Text(
+                  'Tap any bay on the blueprint to inspect its live state (${widget.bays.length} bays mapped).',
+                  style: TextStyle(fontSize: 12.5, color: p.muted),
+                )
+              : Row(
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${failedLetters[i].channel.toUpperCase()} · ${failedLetters[i].recipient}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            '${selected.spaceCode} · ${selected.compatibility == 'motorcycle_only' ? 'Motorcycle bay' : 'Car bay'}${selected.isAccessiblePwd ? ' · PWD' : ''}',
                             style: TextStyle(
-                              fontFamily: SentryTheme.sansFontFamily,
-                              fontSize: 12.5,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w700,
                               color: p.text,
                             ),
                           ),
-                          Text(
-                            failedLetters[i].errorMessage,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: SentryTheme.sansFontFamily,
-                              fontSize: 11.5,
-                              color: p.muted,
+                          if (selected.assignedVehicleCode != null ||
+                              selected.assignedUserCode != null)
+                            Text(
+                              [
+                                if (selected.assignedVehicleCode != null)
+                                  'Vehicle ${selected.assignedVehicleCode}',
+                                if (selected.assignedUserCode != null)
+                                  'Driver ${selected.assignedUserCode}',
+                              ].join(' · '),
+                              style: TextStyle(fontSize: 12, color: p.slate),
                             ),
-                          ),
                         ],
                       ),
                     ),
-                    if (canRetryDeadLetters) ...[
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        key: Key('dead_letter_retry_${failedLetters[i].id}'),
-                        onPressed: () =>
-                            onRetryDeadLetter(failedLetters[i].id),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 32),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        child: const Text('Retry'),
-                      ),
-                    ],
+                    const SizedBox(width: 8),
+                    StatusPill(
+                      label: bayStatusLabel(selected),
+                      tone: selected.hasOccupancyConflict
+                          ? PillTone.err
+                          : selected.allocationStatus == 'held'
+                              ? PillTone.warn
+                              : selected.isTrulyAvailableForAllocation
+                                  ? PillTone.ok
+                                  : PillTone.crimson,
+                    ),
                   ],
                 ),
-              ),
-            ],
-          ],
-        ],
+        ),
+      ],
+    );
+  }
+}
+
+class _DirectoryLotRow extends StatefulWidget {
+  final LotSummaryDto lot;
+  final bool ready;
+  final void Function(String lotCode, Offset? anchor) onInspect;
+
+  const _DirectoryLotRow({
+    super.key,
+    required this.lot,
+    required this.ready,
+    required this.onInspect,
+  });
+
+  @override
+  State<_DirectoryLotRow> createState() => _DirectoryLotRowState();
+}
+
+class _DirectoryLotRowState extends State<_DirectoryLotRow> {
+  bool _hover = false;
+
+  void _handleTap() {
+    final box = context.findRenderObject() as RenderBox?;
+    final anchor = box?.localToGlobal(box.size.centerLeft(Offset.zero));
+    widget.onInspect(widget.lot.lotCode, anchor);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    final l = widget.lot;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: _handleTap,
+          child: AnimatedContainer(
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 140)),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: _hover ? p.crimsonTint : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 32,
+                  child: Text(
+                    l.lotCode,
+                    style: SentryTheme.mono(
+                      fontSize: 13,
+                      color: _hover ? p.crimson : p.muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    planNames[l.lotCode] ?? l.lotName,
+                    style: TextStyle(
+                      color: p.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Text(
+                  l.isOverflow
+                      ? 'Aggregate'
+                      : !widget.ready
+                          ? '—'
+                          : l.totalSpaces == 0
+                              ? 'Unmapped'
+                              : l.totalSpaces == l.physicalUnknownOrStale
+                                  ? 'Unknown'
+                                  : '${l.trulyAvailableSpaces} free',
+                  style: TextStyle(
+                    color: _hover ? p.crimsonHover : p.slate,
+                    fontSize: 13,
+                    fontWeight: _hover ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                AnimatedPadding(
+                  duration: SentryMotion.of(
+                      context, const Duration(milliseconds: 140)),
+                  padding: EdgeInsets.only(right: _hover ? 0 : 2),
+                  child: Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: _hover ? p.crimson : p.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
+}
+
+/// Shows a dynamic floating preview card anchored near the clicked lot element.
+Future<void> _showAnchoredLotPopover(
+  BuildContext context, {
+  required String lotCode,
+  Offset? anchor,
+}) {
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Close lot preview',
+    barrierColor: Colors.black.withValues(alpha: 0.24),
+    transitionDuration: SentryMotion.of(
+      context,
+      const Duration(milliseconds: 220),
+    ),
+    pageBuilder: (ctx, animation, secondaryAnimation) {
+      final p = SentryPalette.of(ctx);
+      final screen = MediaQuery.sizeOf(ctx);
+      final cardWidth = lotCode == 'B5'
+          ? math.min(440.0, screen.width - 32)
+          : math.min(680.0, screen.width - 32);
+      final maxHeight = math.min(540.0, screen.height - 32);
+
+      final click = anchor ?? Offset(screen.width / 2, screen.height / 2);
+      const margin = 16.0;
+      // Prefer opening gently toward the available space next to the click point.
+      final preferRight = click.dx < screen.width * 0.52;
+      final desiredLeft =
+          preferRight ? click.dx + 14 : click.dx - cardWidth - 14;
+      final desiredTop = click.dy - 90;
+      final left = desiredLeft
+          .clamp(
+            margin,
+            math.max(margin, screen.width - cardWidth - margin),
+          )
+          .toDouble();
+      final top = desiredTop
+          .clamp(
+            margin,
+            math.max(margin, screen.height - maxHeight - margin),
+          )
+          .toDouble();
+
+      final relX =
+          (((click.dx - left) / cardWidth) * 2 - 1).clamp(-1.0, 1.0);
+      final relY =
+          (((click.dy - top) / maxHeight) * 2 - 1).clamp(-1.0, 1.0);
+      final scaleAnim = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
+      );
+
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(ctx).maybePop(),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Stack(
+            children: [
+              Positioned(
+                left: left,
+                top: top,
+                width: cardWidth,
+                child: FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.88, end: 1.0)
+                        .animate(scaleAnim),
+                    alignment: Alignment(relX, relY),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: Container(
+                        constraints: BoxConstraints(maxHeight: maxHeight),
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: p.card,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: p.line),
+                          boxShadow: p.shadowRaised,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              height: 3.5,
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    SentryColors.crimson,
+                                    SentryColors.crimsonDeep,
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                14,
+                                12,
+                                12,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.crimsonTint,
+                                      borderRadius: BorderRadius.circular(7),
+                                      border: Border.all(
+                                        color: p.crimson.withValues(alpha: 0.3),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      lotCode,
+                                      style: SentryTheme.mono(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.crimson,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      planNames[lotCode] ?? lotCode,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: SentryTheme.display(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.text,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Close (Esc)',
+                                    onPressed: () =>
+                                        Navigator.of(ctx).maybePop(),
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(height: 1, color: p.line),
+                            Flexible(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(20),
+                                child: _Inspector(
+                                  lens: _Lens.parking,
+                                  lot: lotCode,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (_, __, ___, child) => child,
+  );
 }

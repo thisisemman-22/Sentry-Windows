@@ -60,6 +60,8 @@ final sessionStoreProvider = Provider<SecureSessionStore>((ref) {
 });
 
 /// WebSocket invalidation coordinator (`§7.11`).
+final campusOverviewRevisionProvider = StateProvider<int>((ref) => 0);
+
 final wsCoordinatorProvider = Provider<WsInvalidationCoordinator>((ref) {
   final coord = WsInvalidationCoordinator();
   ref.onDispose(coord.dispose);
@@ -78,7 +80,9 @@ final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((ref) {
       wsCoordinator.handleCloseCode1008(reason);
     },
     onSessionRefreshed: (nextSession) {
-      ref.read(authControllerProvider.notifier).applyRefreshedSession(nextSession);
+      ref
+          .read(authControllerProvider.notifier)
+          .applyRefreshedSession(nextSession);
     },
   );
 });
@@ -101,10 +105,18 @@ final Provider<WsRealtimeClient> wsRealtimeClientProvider =
       return res.ok ? res.data : null;
     },
     onTargetedInvalidation: (_) {
+      ref.read(campusOverviewRevisionProvider.notifier).state++;
+      if (ref.read(authControllerProvider).profile?.role.isAdmin != true) {
+        return;
+      }
       ref.read(sentryScenarioProvider.notifier).forceFullSnapshotResync();
     },
     onTopicUpdate: (update) {
       final topic = update.topic;
+      ref.read(campusOverviewRevisionProvider.notifier).state++;
+      if (ref.read(authControllerProvider).profile?.role.isAdmin != true) {
+        return;
+      }
       if (topic == WsLiveTopics.lotAvailability ||
           topic == WsLiveTopics.assignment ||
           topic == WsLiveTopics.reviewQueue ||
@@ -114,10 +126,16 @@ final Provider<WsRealtimeClient> wsRealtimeClientProvider =
       if (topic == WsLiveTopics.guestVisits ||
           topic == WsLiveTopics.adminDashboard ||
           topic == WsLiveTopics.exportReady) {
-        ref.read(desktopOpsControllerProvider.notifier).refreshRealOpsSnapshot();
+        ref
+            .read(desktopOpsControllerProvider.notifier)
+            .refreshRealOpsSnapshot();
       }
     },
     onFullResyncRequired: (_) {
+      ref.read(campusOverviewRevisionProvider.notifier).state++;
+      if (ref.read(authControllerProvider).profile?.role.isAdmin != true) {
+        return;
+      }
       ref.read(sentryScenarioProvider.notifier).forceFullSnapshotResync();
       ref.read(desktopOpsControllerProvider.notifier).refreshRealOpsSnapshot();
     },
@@ -336,7 +354,8 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   void _recordSignedInAccount(String userId) {
-    if (_lastAuthenticatedUserId != null && _lastAuthenticatedUserId != userId) {
+    if (_lastAuthenticatedUserId != null &&
+        _lastAuthenticatedUserId != userId) {
       onDifferentAccountSignedIn?.call();
     }
     _lastAuthenticatedUserId = userId;
@@ -428,7 +447,8 @@ class AuthController extends StateNotifier<AuthState> {
             err,
             requestId: loginRes.meta.requestId,
           );
-          msg = '${failure.userDisplayMessage} [Request ID: ${loginRes.meta.requestId}]';
+          msg =
+              '${failure.userDisplayMessage} [Request ID: ${loginRes.meta.requestId}]';
         }
         state = state.copyWith(
           isLoading: false,
@@ -762,7 +782,8 @@ class AuthController extends StateNotifier<AuthState> {
         }
       }
       state = const AuthState(
-        infoBanner: 'Password set successfully. Please sign in with your new password.',
+        infoBanner:
+            'Password set successfully. Please sign in with your new password.',
       );
       return ApiEnvelope.success(true, requestId: 'first-login-complete');
     }
@@ -831,8 +852,14 @@ final StateNotifierProvider<AuthController, AuthState> authControllerProvider =
           DesktopNavTab.dashboard;
       ref.read(monitoringSubTabProvider.notifier).state = 0;
       ref.read(usersSubTabProvider.notifier).state = 0;
+      ref.read(vehiclesRfidSubTabProvider.notifier).state = 0;
+      ref.read(guestsSubTabProvider.notifier).state = 0;
+      ref.read(selectedParkingLotProvider.notifier).state = 'B1';
+      ref.read(lastParkingMapLotProvider.notifier).state = 'B1';
       ref.read(sentryScenarioProvider.notifier).resetToProductionRealMode();
-      ref.read(desktopOpsControllerProvider.notifier).resetToProductionRealMode();
+      ref
+          .read(desktopOpsControllerProvider.notifier)
+          .resetToProductionRealMode();
     },
     onUnlockDevMode: () {
       ref.read(devModeUnlockedProvider.notifier).state = true;
@@ -914,57 +941,77 @@ enum NavRoleScope { adminOnly, guardOnly }
 /// Role-scoped Desktop Navigation (10 Admin sections + 5 Guard sections).
 enum DesktopNavTab {
   // --- Administrator 10-Section Workspace ---
-  dashboard('Dashboard', 'How campus parking looks right now.',
-      Icons.space_dashboard_outlined, Icons.space_dashboard_rounded,
+  dashboard(
+      'Dashboard',
+      'How campus parking looks right now.',
+      Icons.space_dashboard_outlined,
+      Icons.space_dashboard_rounded,
       NavRoleScope.adminOnly),
-  users('Users', 'Accounts, registration, face enrollment & password resets.',
-      Icons.people_outline_rounded, Icons.people_rounded,
+  users(
+      'Users',
+      'Accounts, registration, face enrollment & password resets.',
+      Icons.people_outline_rounded,
+      Icons.people_rounded,
       NavRoleScope.adminOnly),
-  vehiclesRfid('Vehicles & RFID', 'Vehicles, user requests & RFID inventory.',
-      Icons.directions_car_outlined, Icons.directions_car_rounded,
+  vehiclesRfid(
+      'Vehicles & RFID',
+      'Vehicles, user requests & RFID inventory.',
+      Icons.directions_car_outlined,
+      Icons.directions_car_rounded,
       NavRoleScope.adminOnly),
-  parking('Parking', 'Lots B1–B5 blueprints, status & parking rules.',
-      Icons.local_parking_outlined, Icons.local_parking_rounded,
+  parking(
+      'Parking',
+      'Lots B1–B5 blueprints, status & parking rules.',
+      Icons.local_parking_outlined,
+      Icons.local_parking_rounded,
       NavRoleScope.adminOnly),
   guests('Guests', 'Guest visit approvals, accounts & overdue stays.',
-      Icons.badge_outlined, Icons.badge_rounded,
-      NavRoleScope.adminOnly),
+      Icons.badge_outlined, Icons.badge_rounded, NavRoleScope.adminOnly),
   monitoring('Monitoring', 'Live gates, reviews, entries/exits & hardware.',
-      Icons.videocam_outlined, Icons.videocam_rounded,
-      NavRoleScope.adminOnly),
-  reports('Reports', 'Preset reports, masked previews & CSV/PDF exports.',
-      Icons.analytics_outlined, Icons.analytics_rounded,
+      Icons.videocam_outlined, Icons.videocam_rounded, NavRoleScope.adminOnly),
+  reports(
+      'Reports',
+      'Preset reports, masked previews & CSV/PDF exports.',
+      Icons.analytics_outlined,
+      Icons.analytics_rounded,
       NavRoleScope.adminOnly),
   announcements('Announcements', 'Member notices pushed to mobile app.',
-      Icons.campaign_outlined, Icons.campaign_rounded,
-      NavRoleScope.adminOnly),
+      Icons.campaign_outlined, Icons.campaign_rounded, NavRoleScope.adminOnly),
   audit('Audit', 'Searchable security and administrative audit trail.',
-      Icons.policy_outlined, Icons.policy_rounded,
-      NavRoleScope.adminOnly),
+      Icons.policy_outlined, Icons.policy_rounded, NavRoleScope.adminOnly),
   settings('Settings', 'Read-only backend security & system configuration.',
-      Icons.settings_outlined, Icons.settings_rounded,
-      NavRoleScope.adminOnly),
+      Icons.settings_outlined, Icons.settings_rounded, NavRoleScope.adminOnly),
 
   // --- Security Guard 5-Screen Workspace ---
-  guardReviewQueue('Review Queue',
+  guardReviewQueue(
+      'Review Queue',
       'Unresolved gate cases needing a guard decision.',
-      Icons.fact_check_outlined, Icons.fact_check_rounded,
+      Icons.fact_check_outlined,
+      Icons.fact_check_rounded,
       NavRoleScope.guardOnly),
-  guardMonitor('Monitor',
+  guardMonitor(
+      'Monitor',
       'Live B1–B5 availability, cameras online/offline & entries/exits.',
-      Icons.videocam_outlined, Icons.videocam_rounded,
+      Icons.videocam_outlined,
+      Icons.videocam_rounded,
       NavRoleScope.guardOnly),
-  guardGuestCheck('Guest Check',
+  guardGuestCheck(
+      'Guest Check',
       'Verify approved BSUAL-XXXX guest passes before gate opening.',
-      Icons.pin_outlined, Icons.pin_rounded,
+      Icons.pin_outlined,
+      Icons.pin_rounded,
       NavRoleScope.guardOnly),
-  guardManualEntry('Manual Entry',
+  guardManualEntry(
+      'Manual Entry',
       'Record entry by hand for guest motorcycles and guests on foot.',
-      Icons.edit_note_rounded, Icons.edit_note_rounded,
+      Icons.edit_note_rounded,
+      Icons.edit_note_rounded,
       NavRoleScope.guardOnly),
-  guardOverdueGuests('Overdue Guest Cars',
+  guardOverdueGuests(
+      'Overdue Guest Cars',
       'Guest vehicles inside campus past their approved visit window.',
-      Icons.timer_off_outlined, Icons.timer_off_rounded,
+      Icons.timer_off_outlined,
+      Icons.timer_off_rounded,
       NavRoleScope.guardOnly);
 
   final String title;
@@ -1006,8 +1053,32 @@ final monitoringSubTabProvider = StateProvider<int>((ref) => 0);
 /// (0: Directory, 1: Register User, 2: Face Enrollment, 3: Phase 4 OTP & Activation).
 final usersSubTabProvider = StateProvider<int>((ref) => 0);
 
-/// Currently selected campus lot tab in Parking (`'B1'..'B5'`, `'MATRIX'`, `'RULES'`).
+/// Active sub-tab inside `Vehicles & RFID` (Admin Only)
+/// (0: Vehicles, 1: Vehicle Requests, 2: RFID Tags).
+final vehiclesRfidSubTabProvider = StateProvider<int>((ref) => 0);
+
+/// Active sub-tab inside `Guests` (Admin Only)
+/// (0: Visit Requests, 1: Guest Accounts, 2: Overdue & History).
+final guestsSubTabProvider = StateProvider<int>((ref) => 0);
+
+/// Currently selected campus view in Parking (`'B1'..'B5'`, `'MATRIX'`, `'RULES'`).
 final selectedParkingLotProvider = StateProvider<String>((ref) => 'B1');
+
+/// Remembers the last viewed lot (`'B1'..'B5'`) when switching into Routing or Rules.
+final lastParkingMapLotProvider = StateProvider<String>((ref) => 'B1');
 
 /// Lane currently focused on Live Gates (`lane-car-in` | `lane-car-out` | `lane-moto-in` | `lane-moto-out`).
 final focusedLaneProvider = StateProvider<String>((ref) => 'lane-car-in');
+
+/// Optional prefill draft passed when Guard Guest Check hands off a motorcycle
+/// or on-foot visitor to Guard Manual Entry.
+typedef GuardManualEntryDraft = ({
+  int mode,
+  String guestName,
+  String passCode,
+  String plateOrDesc,
+  String purpose,
+});
+
+final guardManualEntryDraftProvider =
+    StateProvider<GuardManualEntryDraft?>((ref) => null);

@@ -10,12 +10,14 @@ class PlateBadge extends StatelessWidget {
   final String? plateText;
   final String? rfidUid;
   final bool isCompact;
+  final double? fixedWidth;
 
   const PlateBadge({
     super.key,
     this.plateText,
     this.rfidUid,
     this.isCompact = false,
+    this.fixedWidth,
   });
 
   @override
@@ -30,6 +32,7 @@ class PlateBadge extends StatelessWidget {
     final isUnreadable = display == 'UNREADABLE';
 
     return Container(
+      width: fixedWidth,
       height: isCompact ? 23 : 26,
       padding: EdgeInsets.symmetric(horizontal: isCompact ? 7 : 9),
       decoration: BoxDecoration(
@@ -49,10 +52,12 @@ class PlateBadge extends StatelessWidget {
         ),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: fixedWidth == null ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Icon(
-            isRfidOnly ? Icons.contactless_outlined : Icons.directions_car_filled_outlined,
+            isRfidOnly
+                ? Icons.contactless_outlined
+                : Icons.directions_car_filled_outlined,
             size: 12,
             color: isUnreadable
                 ? p.errText
@@ -61,13 +66,19 @@ class PlateBadge extends StatelessWidget {
                     : p.crimson,
           ),
           const SizedBox(width: 5),
-          Text(
-            display,
-            style: SentryTheme.mono(
-              fontSize: isCompact ? 11 : 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-              color: isUnreadable ? p.errText : p.text,
+          Flexible(
+            child: Text(
+              display,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: SentryTheme.mono(
+                fontSize: isCompact ? 11 : 12,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+                color: isUnreadable ? p.errText : p.text,
+              ).copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

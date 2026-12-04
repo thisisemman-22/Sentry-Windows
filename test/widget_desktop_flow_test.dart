@@ -25,7 +25,7 @@ void main() {
     await tester.pump();
 
     // 1. Verify SENTRY Login Screen renders
-    expect(find.text('Sign in to Guard & ICT Console'), findsOneWidget);
+    expect(find.text('Operator sign-in'), findsOneWidget);
 
     // Sign in as Administrator so Overview, Live Gates & Access Logs are visible.
     await tester.tap(find.byKey(const Key('persona_admin_chip')));
@@ -34,20 +34,27 @@ void main() {
     await tester.pump();
 
     // 2. Verify Overview Command Dashboard renders with concise Confirmed inside KPI label
-    expect(find.text('Confirmed inside'), findsOneWidget);
+    expect(find.text('Parking availability'), findsOneWidget);
 
     // 3. Navigate to Monitoring -> Live Gates (default subtab 0)
     await tester.tap(find.byKey(const Key('nav_tab_monitoring')));
     await tester.pump();
 
-    // Verify face_similarity_score is displayed strictly as cosine similarity, never as %
-    final cosineFinder = find.byKey(const Key('face_cosine_similarity_value'));
-    expect(cosineFinder, findsOneWidget);
-    final cosineText = tester.widget<Text>(cosineFinder).data ?? '';
-    expect(cosineText, contains('cosine similarity'));
-    expect(cosineText.contains('%'), isFalse);
+    // Verify unified Entry Gate & Exit Gate (cars & motorcycles combined),
+    // and verify technical jargon (cosine similarity, 3-way check, Technical details) is gone.
+    expect(find.text('Entry Gate'), findsOneWidget);
+    expect(find.text('Exit Gate'), findsOneWidget);
+    expect(find.text('Car entry'), findsNothing);
+    expect(find.text('Motorcycle entry'), findsNothing);
+    expect(find.text('Technical details'), findsNothing);
+    expect(find.textContaining('cosine similarity'), findsNothing);
+    expect(find.textContaining('3-way check'), findsNothing);
 
-    // Verify Confirm Vehicle Crossed Gate button is present for allowed attempt
+    final identityFinder = find.byKey(const Key('gate_identity_check_status'));
+    expect(identityFinder, findsOneWidget);
+    expect(find.byKey(const Key('face_cosine_similarity_value')), findsNothing);
+
+    // Verify Confirm entry button is present for allowed attempt
     expect(
       find.byKey(const Key('confirm_vehicle_crossed_button')),
       findsOneWidget,

@@ -110,21 +110,27 @@ void main() {
 
       // Parking lot tabs B1–B5 + Building routing + Parking Rules + Bay Inspector Drawer
       await tapKey(tester, 'nav_tab_parking');
-      for (final lot in const ['B1', 'B2', 'B3', 'B4', 'B5', 'MATRIX', 'RULES']) {
+      for (final lot in const [
+        'B1',
+        'B2',
+        'B3',
+        'B4',
+        'B5',
+        'MATRIX',
+        'RULES'
+      ]) {
         await tapKey(tester, 'parking_tab_$lot');
       }
+      await tapKey(tester, 'parking_subtab_map');
       await tapKey(tester, 'parking_tab_B1');
       await tapKey(tester, 'bay_card_B1-L1');
       expect(find.textContaining('Inspector'), findsWidgets);
       await tester.tapAt(const Offset(4, 4));
       await settle(tester);
 
-      // Overview Export Report dialog (CSV / PDF)
-      await tapKey(tester, 'nav_tab_dashboard');
-      await tapKey(tester, 'overview_export_report_button');
-      await tapKey(tester, 'export_menu_csv');
-      expect(find.byKey(const Key('export_confirm_button')), findsOneWidget);
-      await tapKey(tester, 'export_cancel_button');
+      await tapKey(tester, 'nav_tab_reports');
+      expect(find.byKey(const Key('reports_export_csv_btn')), findsOneWidget);
+      expect(find.byKey(const Key('reports_export_pdf_btn')), findsOneWidget);
 
       // Users sub-tabs: Directory, Register User, Face Enrollment, OTP & Activation.
       await tapKey(tester, 'nav_tab_users');
@@ -158,6 +164,10 @@ void main() {
 
       // Confirm-passage modal on Monitoring -> Live Gates.
       await tapKey(tester, 'monitoring_subtab_0');
+      final scope = ProviderScope.containerOf(
+          tester.element(find.byKey(const Key('monitoring_subtab_0'))));
+      scope.read(sentryScenarioProvider.notifier).triggerScenario('T01');
+      await settle(tester);
       await tapKey(tester, 'confirm_vehicle_crossed_button');
       expect(
         find.byKey(const Key('passage_attestation_notes_field')),
@@ -173,7 +183,8 @@ void main() {
     });
   }
 
-  testWidgets('Overflow audit: mobile preview drawer & views at 600x800', (tester) async {
+  testWidgets('Overflow audit: mobile preview drawer & views at 600x800',
+      (tester) async {
     final origOnError = FlutterError.onError;
     addTearDown(() {
       FlutterError.onError = origOnError;

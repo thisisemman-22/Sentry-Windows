@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/demo_controls_sheet.dart';
 import '../../../app/providers.dart';
@@ -11,454 +10,172 @@ import '../../../core/widgets/sentry_interactive_logo.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/fixtures/synthetic_fixtures.dart';
 import '../../../shared/models/attempt_models.dart';
+import '../../guard_ops/presentation/live_operations.dart';
 
-/// View 3: `Live Gates` — calm, task-focused gate workstation.
-///
-/// Progressive disclosure:
-/// - Top: 4 lane cards showing which vehicle is at each gate right now.
-/// - Center: One clear decision banner with the primary guard action
-///   ("Confirm vehicle crossed") and a calm 4-step progress bar.
-/// - Bottom: 3 clean verification cards (Vehicle credential, Face match with
-///   calibrated cosine similarity, and Driver & bay). Raw UUIDs, model
-///   versions, and event metadata open in a right-hand details sheet on demand.
-class LiveGateMonitoringScreen extends ConsumerStatefulWidget {
+/// Unified `Live Gates` view: one Entry Gate and one Exit Gate for all
+/// vehicle types, surfacing only essential driver, verification, and bay state.
+class LiveGateMonitoringScreen extends ConsumerWidget {
   const LiveGateMonitoringScreen({super.key});
 
-  @override
-  ConsumerState<LiveGateMonitoringScreen> createState() =>
-      _LiveGateMonitoringScreenState();
-}
+  static const _entryLanes = ['lane-car-in', 'lane-moto-in'];
+  static const _exitLanes = ['lane-car-out', 'lane-moto-out'];
 
-class _LiveGateMonitoringScreenState
-    extends ConsumerState<LiveGateMonitoringScreen> {
-  final TextEditingController _guestDigitsCtrl = TextEditingController();
-  bool _verifyingGuestPass = false;
-  String? _guestVerifyError;
+  static bool _isExitLane(String laneId) => _exitLanes.contains(laneId);
 
-  @override
-  void dispose() {
-    _guestDigitsCtrl.dispose();
-    super.dispose();
+  static AttemptDto? _resolveGateAttempt(
+    Map<String, AttemptDto> lanes,
+    String focusedLaneId, {
+    required bool isExit,
+  }) {
+    final group = isExit ? _exitLanes : _entryLanes;
+    if (group.contains(focusedLaneId) && lanes[focusedLaneId] != null) {
+      return lanes[focusedLaneId];
+    }
+    final first = lanes[group[0]];
+    final second = lanes[group[1]];
+    if (first != null && second != null) {
+      return second.startedAtUtc.isAfter(first.startedAtUtc) ? second : first;
+    }
+    return first ?? second;
   }
 
-  static const List<_LaneSpec> _lanes = [
-    _LaneSpec(
-      laneId: 'lane-car-in',
-      title: 'Car entry',
-      gateLabel: 'Gate 1 · Plate + Face',
-      icon: Icons.directions_car_rounded,
-    ),
-    _LaneSpec(
-      laneId: 'lane-car-out',
-      title: 'Car exit',
-      gateLabel: 'Gate 2 · Plate only',
-      icon: Icons.logout_rounded,
-    ),
-    _LaneSpec(
-      laneId: 'lane-moto-in',
-      title: 'Motorcycle entry',
-      gateLabel: 'Gate 1 · RFID + Face',
-      icon: Icons.two_wheeler_rounded,
-    ),
-    _LaneSpec(
-      laneId: 'lane-moto-out',
-      title: 'Motorcycle exit',
-      gateLabel: 'Gate 2 · RFID only',
-      icon: Icons.exit_to_app_rounded,
-    ),
-  ];
-
   @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(appConfigProvider).isReal) {
+      return const LiveOperations(
+        title: 'Live gates',
+        sections: [OperationsFeed.events],
+      );
+    }
+
     final sysState = ref.watch(sentryScenarioProvider);
     final selectedLaneId = ref.watch(focusedLaneProvider);
-    final attempt = sysState.activeLaneAttempts[selectedLaneId];
-    final participant = SentryFixtures.findParticipantByCode(attempt?.userCode);
-    final config = ref.watch(appConfigProvider);
-    final ops = ref.watch(desktopOpsControllerProvider);
-    final actor = ref.watch(authControllerProvider).profile ??
-        SentryFixtures.guardOperator;
+    final isExitSelected = _isExitLane(selectedLaneId);
+
+    final entryAttempt = _resolveGateAttempt(
+      sysState.activeLaneAttempts,
+      selectedLaneId,
+      isExit: false,
+    );
+    final exitAttempt = _resolveGateAttempt(
+      sysState.activeLaneAttempts,
+      selectedLaneId,
+      isExit: true,
+    );
+    final activeAttempt = isExitSelected ? exitAttempt : entryAttempt;
+    final participant =
+        SentryFixtures.findParticipantByCode(activeAttempt?.userCode);
 
     return ScreenScaffold(
       children: [
         PageIntro(
           title: 'Live gates',
           subtitle:
-              'Verify vehicles at each lane and confirm when an allowed vehicle crosses the barrier.',
+              'Confirm authorized vehicles as they cross Entry Gate or Exit Gate.',
           actions: [
-            if (config.isReal)
-              OutlinedButton.icon(
-                key: const Key('live_gates_retry_button'),
-                onPressed: () {
-                  ref.read(sentryScenarioProvider.notifier).refreshRealSnapshot();
-                },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Retry'),
-              ),
-            if (attempt != null)
-              OutlinedButton.icon(
-                onPressed: () => _showTechnicalDetails(context, attempt),
-                icon: const Icon(Icons.info_outline_rounded, size: 18),
-                label: const Text('Technical details'),
-              ),
-            if (config.isMock)
+            if (ref.watch(appConfigProvider).isMock)
               OutlinedButton.icon(
                 onPressed: () => showDemoControlsSheet(context),
-                icon: const Icon(Icons.science_outlined, size: 18),
+                icon: const Icon(Icons.science_outlined, size: 17),
                 label: const Text('Simulate encounter'),
               ),
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
 
-        // 1. 4-Lane Selector Cards
-        Reveal(
-          index: 1,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final cards = _lanes.map((lane) {
-                final isSelected = selectedLaneId == lane.laneId;
-                final laneAttempt = sysState.activeLaneAttempts[lane.laneId];
-                final outcome =
-                    laneAttempt?.latestDecision?.outcome ?? 'idle';
+        // 2 unified gates: Entry Gate & Exit Gate (cars + motorcycles together)
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final entryTile = _GateSelectorCard(
+              key: const Key('lane_tab_lane-car-in'),
+              title: 'Entry Gate',
+              subtitle: 'Campus entrance',
+              icon: Icons.login_rounded,
+              selected: !isExitSelected,
+              attempt: entryAttempt,
+              onTap: () {
+                ref.read(focusedLaneProvider.notifier).state =
+                    entryAttempt?.laneId ?? 'lane-car-in';
+              },
+            );
+            final exitTile = _GateSelectorCard(
+              key: const Key('lane_tab_lane-car-out'),
+              title: 'Exit Gate',
+              subtitle: 'Campus exit',
+              icon: Icons.logout_rounded,
+              selected: isExitSelected,
+              attempt: exitAttempt,
+              onTap: () {
+                ref.read(focusedLaneProvider.notifier).state =
+                    exitAttempt?.laneId ?? 'lane-car-out';
+              },
+            );
 
-                return SentryCard(
-                  key: Key('lane_tab_${lane.laneId}'),
-                  selected: isSelected,
-                  padding: const EdgeInsets.all(18),
-                  radius: 18,
-                  onTap: () {
-                    ref.read(focusedLaneProvider.notifier).state = lane.laneId;
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: isSelected ? p.crimsonTint : p.subtle,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              lane.icon,
-                              size: 19,
-                              color: isSelected ? p.crimson : p.slate,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Spacer(),
-                          Flexible(
-                            child: StatusPill.fromDecisionOutcome(outcome),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        lane.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        laneAttempt?.plateText ??
-                            laneAttempt?.rfidUid ??
-                            'Idle — Waiting for vehicle',
-                        style: laneAttempt != null
-                            ? SentryTheme.mono(
-                                fontSize: 13,
-                                color: p.slate,
-                              )
-                            : Theme.of(context).textTheme.bodySmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                );
-              }).toList();
-
-              if (constraints.maxWidth < 620) {
-                return Column(
-                  children: [
-                    for (final c in cards) ...[
-                      c,
-                      const SizedBox(height: 10),
-                    ],
-                  ],
-                );
-              }
-              if (constraints.maxWidth < 1080) {
-                return Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(child: cards[0]),
-                        const SizedBox(width: 12),
-                        Expanded(child: cards[1]),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(child: cards[2]),
-                        const SizedBox(width: 12),
-                        Expanded(child: cards[3]),
-                      ],
-                    ),
-                  ],
-                );
-              }
-              return Row(
+            if (constraints.maxWidth < 640) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 14),
-                    Expanded(child: cards[i]),
-                  ],
+                  entryTile,
+                  const SizedBox(height: 12),
+                  exitTile,
                 ],
               );
-            },
-          ),
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: entryTile),
+                const SizedBox(width: 14),
+                Expanded(child: exitTile),
+              ],
+            );
+          },
         ),
 
         const SizedBox(height: 18),
 
-        // Compact 4-digit BSUAL- Guest Gate Pass Bar (Guard + Admin at gate)
-        SentryCard(
-          key: const Key('guest_gate_verify_card'),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: p.crimsonTint,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.qr_code_scanner_rounded,
-                          size: 18,
-                          color: p.crimson,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Guest pass',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      const SizedBox(width: 6),
-                      const InfoHint(
-                        'Enter the 4 digits shown after BSUAL- on the guest mobile app to verify and link gate entry.',
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Container(
-                        key: const Key('guest_pass_prefix_badge'),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: p.subtle,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: p.line),
-                        ),
-                        child: Text(
-                          'BSUAL-',
-                          style: SentryTheme.mono(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: p.crimson,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 120,
-                        child: TextField(
-                          key: const Key('guest_pass_4digit_field'),
-                          controller: _guestDigitsCtrl,
-                          maxLength: 4,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          decoration: const InputDecoration(
-                            hintText: '4829',
-                            counterText: '',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      FilledButton(
-                        key: const Key('guest_pass_verify_button'),
-                        onPressed: _verifyingGuestPass
-                            ? null
-                            : () async {
-                                setState(() {
-                                  _verifyingGuestPass = true;
-                                  _guestVerifyError = null;
-                                });
-                                final res = await ref
-                                    .read(desktopOpsControllerProvider.notifier)
-                                    .verifyGuestGatePass(
-                                      digits4: _guestDigitsCtrl.text,
-                                      laneId: selectedLaneId,
-                                      actor: actor,
-                                    );
-                                if (!mounted) return;
-                                setState(() {
-                                  _verifyingGuestPass = false;
-                                  if (!res.ok) {
-                                    _guestVerifyError = res.error?.message ??
-                                        'Verification failed.';
-                                  }
-                                });
-                              },
-                        child: Text(
-                            _verifyingGuestPass ? 'Verifying…' : 'Verify'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              if (_guestVerifyError != null) ...[
-                const SizedBox(height: 10),
-                Callout(
-                  key: const Key('guest_pass_verify_error'),
-                  tone: PillTone.err,
-                  icon: Icons.error_outline_rounded,
-                  title: 'Invalid code',
-                  message: _guestVerifyError!,
-                ),
-              ] else if (ops.lastGuestVerification != null) ...[
-                const SizedBox(height: 10),
-                Callout(
-                  key: const Key('guest_pass_verify_result'),
-                  tone: ops.lastGuestVerification!.verified
-                      ? PillTone.ok
-                      : PillTone.err,
-                  icon: ops.lastGuestVerification!.verified
-                      ? Icons.verified_outlined
-                      : Icons.block_rounded,
-                  title:
-                      '${ops.lastGuestVerification!.passCode} · ${ops.lastGuestVerification!.guestFullName ?? 'Guest'}',
-                  message:
-                      '${ops.lastGuestVerification!.message} Plate: ${ops.lastGuestVerification!.plateNumber ?? '—'} · Host: ${ops.lastGuestVerification!.hostName ?? '—'}',
-                ),
-              ],
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 22),
-
-        // 2. Active Lane Content with Smooth Transition
         SmoothSwitcher(
           switchKey:
-              '$selectedLaneId-${attempt?.correlationId ?? 'empty'}-${attempt?.attemptVersion ?? 0}-${attempt?.state ?? ''}',
-          child: attempt == null
+              '${isExitSelected ? 'exit' : 'entry'}-${activeAttempt?.correlationId ?? 'idle'}-${activeAttempt?.attemptVersion ?? 0}-${activeAttempt?.state ?? ''}',
+          child: activeAttempt == null
               ? SentryCard(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 32),
-                    child: Column(
-                      children: [
-                        const SentryInteractiveLogo(size: 48),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Gate idle — monitoring for incoming vehicle',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'When a camera or RFID reader detects a vehicle, it will appear here automatically.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
+                  child: Column(
+                    children: [
+                      const SentryInteractiveLogo(size: 46),
+                      const SizedBox(height: 14),
+                      Text(
+                        '${isExitSelected ? 'Exit Gate' : 'Entry Gate'} is clear',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Approaching vehicles will appear here automatically.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Primary Decision & Passage Action Banner
-                    _DecisionHeroBanner(
-                      attempt: attempt,
-                      onConfirmPassage: () =>
-                          _openConfirmPassageDialog(context, ref, attempt),
-                      onCancelHold: () {
-                        ref
-                            .read(sentryScenarioProvider.notifier)
-                            .cancelAttemptBeforePassageAsync(attempt.laneId);
-                      },
-                      onOpenReview: () {
-                        ref.read(monitoringSubTabProvider.notifier).state = 1;
-                        ref.read(selectedDesktopTabProvider.notifier).state =
-                            DesktopNavTab.monitoring;
-                      },
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // Three Clean Verification Cards
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final cards = [
-                          _CredentialCard(attempt: attempt),
-                          _FaceMatchCard(attempt: attempt),
-                          _ParticipantBayCard(
-                            attempt: attempt,
-                            ownerName: participant?.displayName(
-                                  sysState.rosterMode,
-                                ) ??
-                                'Unregistered visitor',
-                            userCode: participant?.userCode,
-                          ),
-                        ];
-                        if (constraints.maxWidth < 920) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final c in cards) ...[
-                                c,
-                                const SizedBox(height: 14),
-                              ],
-                            ],
-                          );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (var i = 0; i < cards.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 16),
-                              Expanded(child: cards[i]),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
-                  ],
+              : _UnifiedGatePanel(
+                  attempt: activeAttempt,
+                  ownerName: participant?.displayName(sysState.rosterMode) ??
+                      'Unregistered visitor',
+                  userCode: participant?.userCode,
+                  onConfirmPassage: () =>
+                      _openConfirmPassageDialog(context, ref, activeAttempt),
+                  onCancelHold: () {
+                    ref
+                        .read(sentryScenarioProvider.notifier)
+                        .cancelAttemptBeforePassageAsync(activeAttempt.laneId);
+                  },
+                  onOpenReview: () {
+                    ref.read(monitoringSubTabProvider.notifier).state = 1;
+                    ref.read(selectedDesktopTabProvider.notifier).state =
+                        DesktopNavTab.monitoring;
+                  },
                 ),
         ),
       ],
@@ -472,9 +189,11 @@ class _LiveGateMonitoringScreenState
   ) {
     final p = SentryPalette.of(context);
     final isEntry = attempt.direction == 'entry';
+    final vehicleLabel =
+        attempt.vehicleType == 'motorcycle' ? 'motorcycle' : 'car';
     final defaultNote = isEntry
-        ? 'Witnessed ${attempt.vehicleType} (${attempt.vehicleCode ?? 'vehicle'}) physical crossing at Gate 1 entry lane.'
-        : 'Witnessed ${attempt.vehicleType} (${attempt.vehicleCode ?? 'vehicle'}) physical departure at Gate exit lane.';
+        ? 'Witnessed $vehicleLabel (${attempt.plateText ?? attempt.rfidUid ?? 'vehicle'}) crossing Entry Gate.'
+        : 'Witnessed $vehicleLabel (${attempt.plateText ?? attempt.rfidUid ?? 'vehicle'}) crossing Exit Gate.';
     final notesCtrl = TextEditingController(text: defaultNote);
     String? validationError;
     bool isSubmitting = false;
@@ -486,66 +205,64 @@ class _LiveGateMonitoringScreenState
           builder: (ctx, setModalState) {
             return AlertDialog(
               title: Text(
-                isEntry
-                    ? 'Confirm vehicle crossed entry gate'
-                    : 'Confirm vehicle exited campus',
+                isEntry ? 'Confirm vehicle entry' : 'Confirm vehicle exit',
               ),
               content: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: 560,
+                  maxWidth: 540,
                   maxHeight: MediaQuery.sizeOf(context).height * 0.85,
                 ),
                 child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isEntry
-                          ? 'This converts the 30-second hold on bay ${attempt.spaceCode ?? 'assigned bay'} into an active campus visit.'
-                          : 'This closes the active visit and marks bay ${attempt.spaceCode ?? ''} as open again.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('Witnessed crossing at gate'),
-                          onPressed: () {
-                            setModalState(() {
-                              notesCtrl.text =
-                                  'Witnessed vehicle physical crossing at Gate 1 lane.';
-                              validationError = null;
-                            });
-                          },
-                        ),
-                        ActionChip(
-                          label: const Text('Sensor blocked; guard verified'),
-                          onPressed: () {
-                            setModalState(() {
-                              notesCtrl.text =
-                                  'Barrier sensor occluded; guard verified physical passage across loop.';
-                              validationError = null;
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      key: const Key('passage_attestation_notes_field'),
-                      controller: notesCtrl,
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        labelText: 'Guard note (10–500 characters)',
-                        errorText: validationError,
-                        fillColor: p.subtle,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isEntry
+                            ? 'Confirms the vehicle crossed Entry Gate and assigns bay ${attempt.spaceCode ?? 'reserved bay'}.'
+                            : 'Closes this campus visit and reopens bay ${attempt.spaceCode ?? ''}.',
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ActionChip(
+                            label: const Text('Witnessed crossing at gate'),
+                            onPressed: () {
+                              setModalState(() {
+                                notesCtrl.text =
+                                    'Witnessed vehicle crossing ${isEntry ? 'Entry Gate' : 'Exit Gate'}.';
+                                validationError = null;
+                              });
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('Manual gate confirmation'),
+                            onPressed: () {
+                              setModalState(() {
+                                notesCtrl.text =
+                                    'Guard visually verified vehicle crossing the gate lane.';
+                                validationError = null;
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const Key('passage_attestation_notes_field'),
+                        controller: notesCtrl,
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          labelText: 'Guard note (10–500 characters)',
+                          errorText: validationError,
+                          fillColor: p.subtle,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               actions: [
@@ -574,7 +291,9 @@ class _LiveGateMonitoringScreenState
                                 notes: notesCtrl.text,
                                 actor: actor,
                               );
-                          if (!dialogContext.mounted) return;
+                          if (!dialogContext.mounted) {
+                            return;
+                          }
                           if (!result.ok) {
                             setModalState(() {
                               isSubmitting = false;
@@ -598,80 +317,118 @@ class _LiveGateMonitoringScreenState
       },
     );
   }
+}
 
-  void _showTechnicalDetails(BuildContext context, AttemptDto attempt) {
-    showDetailsSheet<void>(
-      context,
-      title: 'Technical telemetry',
-      subtitle: 'Raw contract fields and model metadata for this gate attempt.',
-      builder: (ctx) => Column(
+class _GateSelectorCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final AttemptDto? attempt;
+  final VoidCallback onTap;
+
+  const _GateSelectorCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.attempt,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    final current = attempt;
+    final vehicleKind = current == null
+        ? null
+        : (current.vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car');
+
+    return SentryCard(
+      selected: selected,
+      padding: const EdgeInsets.all(18),
+      onTap: onTap,
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const SectionHeader(title: 'Attempt envelope'),
-          const SizedBox(height: 8),
-          KeyValueRow(
-            label: 'Correlation ID',
-            value: attempt.correlationId,
-            mono: true,
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: selected ? p.crimsonTint : p.subtle,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: selected
+                        ? p.crimson.withValues(alpha: 0.35)
+                        : p.line,
+                  ),
+                ),
+                child: Icon(
+                  icon,
+                  size: 18,
+                  color: selected ? p.crimson : p.slate,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: p.text,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: p.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (vehicleKind != null) ...[
+                const SizedBox(width: 8),
+                StatusPill(
+                  label: vehicleKind,
+                  tone: PillTone.neutral,
+                ),
+              ],
+            ],
           ),
-          KeyValueRow(
-            label: 'Attempt version',
-            value: 'v${attempt.attemptVersion}',
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'State machine',
-            value: attempt.state,
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'Reason code',
-            value: attempt.latestDecision?.reasonCode ?? 'NONE',
-            mono: true,
-          ),
-          const SizedBox(height: 18),
-          const SectionHeader(title: 'AI & reader metadata'),
-          const SizedBox(height: 8),
-          if (attempt.vehicleType == 'car') ...[
-            KeyValueRow(
-              label: 'YOLO detection',
-              value: attempt.detectionConfidence?.toStringAsFixed(2) ?? 'N/A',
-              mono: true,
-            ),
-            KeyValueRow(
-              label: 'OCR confidence',
-              value: attempt.ocrConfidence?.toStringAsFixed(2) ?? 'N/A',
-              mono: true,
-            ),
-            KeyValueRow(
-              label: 'Plate model',
-              value: attempt.plateModelVersion ?? 'yolo-plate-v1.2',
-              mono: true,
-            ),
-          ] else ...[
-            KeyValueRow(
-              label: 'RFID reader',
-              value: attempt.rfidReaderModel ?? 'rc522',
-              mono: true,
-            ),
-            KeyValueRow(
-              label: 'Firmware',
-              value: attempt.rfidFirmwareVersion ?? 'esp32-rc522-fw-v1.0.8',
-              mono: true,
-            ),
-          ],
-          KeyValueRow(
-            label: 'ArcFace model',
-            value: attempt.faceModelVersion ?? 'arcface-r100-v1.1',
-            mono: true,
-          ),
-          KeyValueRow(
-            label: 'Trigger event ID',
-            value: attempt.faceTriggerEventId ??
-                (attempt.direction == 'exit'
-                    ? 'Exempt on exit'
-                    : '80000000-0000-4000-8000-000000000011'),
-            mono: true,
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  current?.plateText ?? current?.rfidUid ?? 'Gate clear',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: SentryTheme.mono(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: current != null ? p.text : p.muted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              StatusPill.fromDecisionOutcome(
+                current?.latestDecision?.outcome ?? 'idle',
+              ),
+            ],
           ),
         ],
       ),
@@ -679,97 +436,164 @@ class _LiveGateMonitoringScreenState
   }
 }
 
-class _LaneSpec {
-  final String laneId;
-  final String title;
-  final String gateLabel;
-  final IconData icon;
-
-  const _LaneSpec({
-    required this.laneId,
-    required this.title,
-    required this.gateLabel,
-    required this.icon,
-  });
-}
-
-class _DecisionHeroBanner extends StatelessWidget {
+class _UnifiedGatePanel extends StatelessWidget {
   final AttemptDto attempt;
+  final String ownerName;
+  final String? userCode;
   final VoidCallback onConfirmPassage;
   final VoidCallback onCancelHold;
   final VoidCallback onOpenReview;
 
-  const _DecisionHeroBanner({
+  const _UnifiedGatePanel({
     required this.attempt,
+    required this.ownerName,
+    this.userCode,
     required this.onConfirmPassage,
     required this.onCancelHold,
     required this.onOpenReview,
   });
+
+  String _plainHeadline() {
+    final isEntry = attempt.direction == 'entry';
+    final reasonCode = attempt.latestDecision?.reasonCode ?? '';
+    if (attempt.passageConfirmed || attempt.state == 'completed') {
+      return isEntry ? 'Entry confirmed' : 'Exit confirmed';
+    }
+    if (attempt.canConfirmPassage()) {
+      return isEntry
+          ? 'Verified — ready to enter'
+          : 'Verified — ready to exit';
+    }
+    if (attempt.state == 'guard_review_required') {
+      return switch (reasonCode) {
+        'IDENTITY_UNCERTAIN' => 'Face check unclear — inspect driver ID',
+        'UNMATCHED_PLATE' => 'Plate unreadable — inspect vehicle',
+        'IDENTITY_MISMATCH' => 'Driver does not match registered owner',
+        'UNKNOWN_CREDENTIAL' => 'Unregistered vehicle at gate',
+        'GUEST_PLATE_MISMATCH' => 'Guest plate mismatch — verify pass',
+        'LOT_B5_OVERFLOW_EXIT' => 'Vehicle leaving Lot B5 overflow',
+        'OCCUPANCY_CONFLICT' => 'Parking bay conflict — check assignment',
+        _ => 'Needs guard check',
+      };
+    }
+    if (attempt.state == 'authorization_denied') {
+      return switch (reasonCode) {
+        'IDENTITY_MISMATCH' => 'Access denied — driver mismatch',
+        'CREDENTIAL_REVOKED' => 'Access denied — credential deactivated',
+        'DUPLICATE_ACTIVE_VISIT' => 'Access denied — vehicle already inside',
+        'UNKNOWN_CREDENTIAL' => 'Access denied — unregistered vehicle',
+        _ => 'Access denied',
+      };
+    }
+    if (attempt.state == 'expired') {
+      return 'Hold expired — re-scan vehicle';
+    }
+    if (attempt.state == 'cancelled') {
+      return 'Hold cancelled before crossing';
+    }
+    return 'Checking vehicle at gate…';
+  }
+
+  String _plainSubtitle() {
+    final isEntry = attempt.direction == 'entry';
+    final reasonCode = attempt.latestDecision?.reasonCode ?? '';
+    if (attempt.passageConfirmed || attempt.state == 'completed') {
+      return isEntry
+          ? 'Visit recorded${attempt.spaceCode != null ? ' in bay ${attempt.spaceCode}' : ''}.'
+          : 'Visit closed${attempt.spaceCode != null ? ' and bay ${attempt.spaceCode} reopened' : ''}.';
+    }
+    if (attempt.canConfirmPassage()) {
+      return isEntry
+          ? 'Bay ${attempt.spaceCode ?? 'assigned'} is held for 30 seconds until the vehicle crosses.'
+          : 'Confirm once the vehicle clears the exit lane.';
+    }
+    if (attempt.state == 'guard_review_required') {
+      return switch (reasonCode) {
+        'IDENTITY_UNCERTAIN' =>
+          'Compare the driver’s university ID in Review Cases before letting them through.',
+        'UNMATCHED_PLATE' =>
+          'Open Review Cases to verify the plate and complete entry manually.',
+        'GUEST_PLATE_MISMATCH' =>
+          'Check the guest pass details in Review Cases before confirming.',
+        _ => 'Open Review Cases to inspect this vehicle and record a decision.',
+      };
+    }
+    if (attempt.state == 'authorization_denied') {
+      return switch (reasonCode) {
+        'IDENTITY_MISMATCH' =>
+          'Registered vehicle detected, but the driver did not match the owner profile.',
+        'CREDENTIAL_REVOKED' =>
+          'This plate or RFID tag is inactive and cannot enter campus.',
+        'DUPLICATE_ACTIVE_VISIT' =>
+          'Another vehicle for this owner currently has an open campus visit.',
+        'UNKNOWN_CREDENTIAL' =>
+          'No active vehicle record was found for this plate or RFID tag.',
+        _ => 'Entry is blocked for this gate attempt.',
+      };
+    }
+    if (attempt.state == 'expired') {
+      return 'The 30-second hold ended without a crossing, so the bay was released.';
+    }
+    return 'Waiting for gate verification to finish.';
+  }
+
+  (String label, PillTone tone) _identitySummary() {
+    if (attempt.direction == 'exit' ||
+        attempt.faceRecognitionStatus == 'not_required') {
+      return ('Not needed on exit', PillTone.info);
+    }
+    return switch (attempt.faceRecognitionStatus) {
+      'matched' => ('Verified', PillTone.ok),
+      'uncertain' || 'no_face' || 'multiple_faces' => (
+        'Needs ID check',
+        PillTone.warn,
+      ),
+      'pending' => ('Checking', PillTone.neutral),
+      _ => ('Mismatch', PillTone.err),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
     final canConfirm = attempt.canConfirmPassage();
     final needsReview = attempt.state == 'guard_review_required';
-    final isDenied = attempt.state == 'authorization_denied' ||
-        attempt.state == 'expired';
-
-    final accent = canConfirm
-        ? p.ok
-        : needsReview
-            ? p.warn
-            : isDenied
-                ? p.err
-                : p.info;
+    final isEntry = attempt.direction == 'entry';
+    final (identityLabel, identityTone) = _identitySummary();
+    final driverText =
+        userCode != null ? '$ownerName ($userCode)' : ownerName;
+    final bayText = attempt.spaceCode != null
+        ? 'Lot ${attempt.lotCode ?? '—'} · Bay ${attempt.spaceCode}'
+        : 'No bay assigned';
 
     return SentryCard(
       padding: const EdgeInsets.all(24),
-      accent: accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 14,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        StatusPill.fromAttemptState(attempt.state),
-                        if (attempt.spaceCode != null)
-                          StatusPill(
-                            label:
-                                'Bay ${attempt.spaceCode} (${attempt.assignmentStatus ?? 'held'})',
-                            tone: attempt.assignmentStatus == 'assigned'
-                                ? PillTone.ok
-                                : PillTone.warn,
-                            icon: Icons.local_parking_rounded,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      attempt.latestDecision?.reasonMessage ??
-                          'Verifying vehicle credentials…',
-                      style: SentryTheme.display(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                        color: p.text,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Wrap(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final badges = Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  PlateBadge(
+                    plateText: attempt.plateText,
+                    rfidUid: attempt.rfidUid,
+                  ),
+                  StatusPill(
+                    label: attempt.vehicleType == 'motorcycle'
+                        ? 'Motorcycle'
+                        : 'Car',
+                    tone: PillTone.neutral,
+                  ),
+                  StatusPill.fromAttemptState(attempt.state),
+                ],
+              );
+
+              final ctaButtons = Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 10,
                 runSpacing: 10,
                 children: [
@@ -777,34 +601,173 @@ class _DecisionHeroBanner extends StatelessWidget {
                     OutlinedButton.icon(
                       key: const Key('cancel_attempt_button'),
                       onPressed: onCancelHold,
-                      icon: const Icon(Icons.close_rounded, size: 18),
+                      icon: const Icon(Icons.close_rounded, size: 17),
                       label: const Text('Cancel hold'),
                     ),
                   if (canConfirm)
                     FilledButton.icon(
                       key: const Key('confirm_vehicle_crossed_button'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.ok,
-                        foregroundColor: Colors.white,
-                      ),
                       onPressed: onConfirmPassage,
-                      icon: const Icon(Icons.check_circle_rounded, size: 19),
-                      label: const Text('Confirm Vehicle Crossed Gate'),
+                      icon: const Icon(Icons.check_circle_rounded, size: 18),
+                      label: Text(
+                        isEntry ? 'Confirm entry' : 'Confirm exit',
+                      ),
                     ),
                   if (needsReview)
                     FilledButton.icon(
                       onPressed: onOpenReview,
                       icon: const Icon(Icons.fact_check_outlined, size: 18),
-                      label: const Text('Review case'),
+                      label: const Text('Open review case'),
                     ),
                 ],
-              ),
-            ],
+              );
+
+              if (constraints.maxWidth < 760) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    badges,
+                    if (attempt.canCancelBeforePassage ||
+                        canConfirm ||
+                        needsReview) ...[
+                      const SizedBox(height: 14),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: ctaButtons,
+                      ),
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: badges),
+                  const SizedBox(width: 16),
+                  ctaButtons,
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
+          Text(
+            _plainHeadline(),
+            style: SentryTheme.display(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _plainSubtitle(),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: p.slate,
+                ),
+          ),
+          Divider(color: p.line, height: 32),
+
+          // Essential summary strip: Driver, Identity check, Assigned bay
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final driverCol = _SummaryCell(
+                label: 'Driver',
+                value: driverText,
+              );
+              final identityCol = _SummaryCell(
+                label: 'Driver check',
+                value: identityLabel,
+                valueKey: const Key('gate_identity_check_status'),
+                pillTone: identityTone,
+              );
+              final bayCol = _SummaryCell(
+                label: 'Assigned bay',
+                value: bayText,
+              );
+
+              if (constraints.maxWidth < 680) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    driverCol,
+                    const SizedBox(height: 12),
+                    identityCol,
+                    const SizedBox(height: 12),
+                    bayCol,
+                  ],
+                );
+              }
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: driverCol),
+                    VerticalDivider(color: p.line, width: 28),
+                    Expanded(child: identityCol),
+                    VerticalDivider(color: p.line, width: 28),
+                    Expanded(child: bayCol),
+                  ],
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 22),
           _CalmProgressSteps(stageNumber: attempt.currentStageNumber),
         ],
       ),
+    );
+  }
+}
+
+class _SummaryCell extends StatelessWidget {
+  final String label;
+  final String value;
+  final Key? valueKey;
+  final PillTone? pillTone;
+
+  const _SummaryCell({
+    required this.label,
+    required this.value,
+    this.valueKey,
+    this.pillTone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SentryPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: p.muted,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (pillTone != null)
+          StatusPill(
+            key: valueKey,
+            label: value,
+            tone: pillTone!,
+          )
+        else
+          Text(
+            value,
+            key: valueKey,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: p.text,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -815,9 +778,9 @@ class _CalmProgressSteps extends StatelessWidget {
 
   static const _labels = [
     '1. Detected',
-    '2. Identity checked',
-    '3. Bay held (30s)',
-    '4. Crossed gate',
+    '2. Verified',
+    '3. Bay held',
+    '4. Crossed',
   ];
 
   int get _mappedStep {
@@ -835,18 +798,18 @@ class _CalmProgressSteps extends StatelessWidget {
       children: List.generate(_labels.length, (index) {
         final step = index + 1;
         final reached = active >= step;
-        final color = reached
-            ? (active == 4 ? p.ok : SentryColors.crimson)
-            : p.line;
+        final color =
+            reached ? (active == 4 ? p.ok : SentryColors.crimson) : p.line;
         return Expanded(
           child: Padding(
-            padding: EdgeInsets.only(right: index < _labels.length - 1 ? 10 : 0),
+            padding:
+                EdgeInsets.only(right: index < _labels.length - 1 ? 10 : 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 AnimatedContainer(
                   duration: SentryMotion.of(context, SentryMotion.medium),
-                  height: 6,
+                  height: 5,
                   decoration: BoxDecoration(
                     color: color,
                     borderRadius: BorderRadius.circular(99),
@@ -855,8 +818,10 @@ class _CalmProgressSteps extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   _labels[index],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: reached ? FontWeight.w700 : FontWeight.w500,
                     color: reached ? p.text : p.muted,
                   ),
@@ -866,198 +831,6 @@ class _CalmProgressSteps extends StatelessWidget {
           ),
         );
       }),
-    );
-  }
-}
-
-class _CredentialCard extends StatelessWidget {
-  final AttemptDto attempt;
-  const _CredentialCard({required this.attempt});
-
-  @override
-  Widget build(BuildContext context) {
-    final isCar = attempt.vehicleType == 'car';
-    final recognized = attempt.plateRecognitionStatus == 'recognized' ||
-        attempt.rfidUid != null;
-    return SentryCard(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(
-            title: isCar ? 'License plate' : 'RFID tag',
-            trailing: StatusPill(
-              label: recognized ? 'Read clearly' : 'Uncertain read',
-              tone: recognized ? PillTone.ok : PillTone.warn,
-            ),
-          ),
-          const SizedBox(height: 16),
-          PlateBadge(
-            plateText: attempt.plateText,
-            rfidUid: attempt.rfidUid,
-          ),
-          const SizedBox(height: 16),
-          if (isCar)
-            _SimpleRow(
-              label: 'OCR confidence',
-              value: attempt.ocrConfidence?.toStringAsFixed(2) ?? 'N/A',
-            )
-          else
-            _SimpleRow(
-              label: 'Tag UID',
-              value: attempt.rfidUid ?? 'N/A',
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FaceMatchCard extends StatelessWidget {
-  final AttemptDto attempt;
-  const _FaceMatchCard({required this.attempt});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final status = attempt.faceRecognitionStatus;
-    final tone = status == 'matched'
-        ? PillTone.ok
-        : status == 'not_required'
-            ? PillTone.info
-            : status == 'uncertain'
-                ? PillTone.warn
-                : PillTone.err;
-    final label = status == 'matched'
-        ? 'Matched'
-        : status == 'not_required'
-            ? 'Not needed on exit'
-            : status == 'uncertain'
-                ? 'Uncertain'
-                : 'Mismatch';
-
-    return SentryCard(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(
-            title: 'Driver face check',
-            hint:
-                'Measured as calibrated ArcFace cosine similarity in [-1.0, 1.0], '
-                'never as a percentage.',
-            trailing: StatusPill(label: label, tone: tone),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            attempt.formattedFaceCosineSimilarity,
-            key: const Key('face_cosine_similarity_value'),
-            style: SentryTheme.mono(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: p.text,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _SimpleRow(
-            label: 'Direction rule',
-            value: attempt.direction == 'exit'
-                ? 'Exit lane (plate/RFID only)'
-                : 'Entry requires face match',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ParticipantBayCard extends StatelessWidget {
-  final AttemptDto attempt;
-  final String ownerName;
-  final String? userCode;
-
-  const _ParticipantBayCard({
-    required this.attempt,
-    required this.ownerName,
-    this.userCode,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    return SentryCard(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(
-            title: 'Driver & bay',
-            trailing: attempt.vehicleCode != null
-                ? StatusPill(
-                    label: attempt.vehicleCode!,
-                    tone: PillTone.crimson,
-                    monospace: true,
-                  )
-                : null,
-          ),
-          const SizedBox(height: 14),
-          Text(
-            userCode != null ? '$ownerName ($userCode)' : ownerName,
-            style: Theme.of(context).textTheme.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 12),
-          _SimpleRow(
-            label: 'Parking bay',
-            value: attempt.spaceCode != null
-                ? 'Lot ${attempt.lotCode} · ${attempt.spaceCode}'
-                : 'No bay held',
-          ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Active visit',
-                  style: Theme.of(context).textTheme.bodySmall),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  attempt.committedVisitId ?? 'None yet (pre-passage)',
-                  key: const Key('attempt_committed_visit_id'),
-                  textAlign: TextAlign.right,
-                  style: SentryTheme.mono(fontSize: 12.5, color: p.text),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SimpleRow extends StatelessWidget {
-  final String label;
-  final String value;
-  const _SimpleRow({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: SentryTheme.mono(fontSize: 13, color: p.text),
-          ),
-        ),
-      ],
     );
   }
 }

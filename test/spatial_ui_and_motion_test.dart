@@ -4,6 +4,7 @@ import 'package:campus_parking_desktop/app/providers.dart';
 import 'package:campus_parking_desktop/core/config/app_config.dart';
 import 'package:campus_parking_desktop/core/config/roster_mode.dart';
 import 'package:campus_parking_desktop/core/network/secure_session_store.dart';
+import 'package:campus_parking_desktop/features/parking_management/presentation/lot_blueprint_canvas.dart';
 import 'package:campus_parking_desktop/shared/fixtures/synthetic_fixtures.dart';
 import 'package:campus_parking_desktop/shared/models/auth_models.dart';
 import 'package:flutter/material.dart';
@@ -63,7 +64,7 @@ void main() {
     });
 
     testWidgets(
-        'Spatial Bento Overview renders Tactical Map, layer filters, frosted callout & charts',
+        'Campus plan and lot list open details without leaving the dashboard',
         (tester) async {
       tester.view.physicalSize = const Size(1600, 960);
       tester.view.devicePixelRatio = 1.0;
@@ -85,31 +86,22 @@ void main() {
       await tester.tap(find.byKey(const Key('login_submit_button')));
       await settle(tester);
 
-      expect(
-        find.byKey(const Key('overview_floating_search_bar')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('map_layer_all')), findsOneWidget);
-      expect(find.byKey(const Key('map_layer_motorcycles')), findsOneWidget);
-      expect(find.text('Campus mix'), findsOneWidget);
-      expect(find.text('Gate activity'), findsOneWidget);
-      expect(find.text('Active gate lanes'), findsOneWidget);
-      expect(find.text('Campus capacity'), findsOneWidget);
-      expect(find.textContaining('Peak:'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('map_layer_motorcycles')));
-      await settle(tester);
-      expect(find.text('10 moto bays'), findsOneWidget);
-
+      expect(find.text('Alangilan campus'), findsWidgets);
+      expect(find.text('Parking availability'), findsOneWidget);
+      expect(find.byKey(const Key('tactical_lot_B5')), findsOneWidget);
+      expect(find.text('Bay details'), findsNothing);
       await tester.tap(find.byKey(const Key('tactical_lot_B2')));
       await settle(tester);
-      expect(find.byKey(const Key('tactical_callout_B2')), findsOneWidget);
-      expect(find.byKey(const Key('callout_open_lot_B2')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('callout_open_lot_B2')));
+      expect(find.byType(LotBlueprintCanvas), findsOneWidget);
+      expect(find.byKey(const Key('bay_card_B2-M5')), findsOneWidget);
+      expect(find.byKey(const Key('overview_drawer_open_full_map_btn')),
+          findsOneWidget);
+      await tester.tap(find.byTooltip('Close (Esc)'));
       await settle(tester);
-      expect(find.text('Parking map'), findsOneWidget);
-      expect(find.byKey(const Key('bay_card_B2-MB10')), findsOneWidget);
+      expect(find.text('Campus overview'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('directory_B5')));
+      await settle(tester);
+      expect(find.textContaining('south of CEAFA'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -145,17 +137,20 @@ void main() {
       expect(find.byKey(const Key('blueprint_zoom_out_btn')), findsOneWidget);
       expect(find.byKey(const Key('blueprint_reset_zoom_btn')), findsOneWidget);
       expect(find.text('PWD / Accessible'), findsOneWidget);
-      expect(find.text('Informal Aisle'), findsOneWidget);
+      expect(find.text('Motorcycle'), findsOneWidget);
 
-      await tester.ensureVisible(find.byKey(const Key('blueprint_zoom_in_btn')));
+      await tester
+          .ensureVisible(find.byKey(const Key('blueprint_zoom_in_btn')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('blueprint_zoom_in_btn')));
       await settle(tester);
-      await tester.ensureVisible(find.byKey(const Key('blueprint_zoom_out_btn')));
+      await tester
+          .ensureVisible(find.byKey(const Key('blueprint_zoom_out_btn')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('blueprint_zoom_out_btn')));
       await settle(tester);
-      await tester.ensureVisible(find.byKey(const Key('blueprint_reset_zoom_btn')));
+      await tester
+          .ensureVisible(find.byKey(const Key('blueprint_reset_zoom_btn')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('blueprint_reset_zoom_btn')));
       await settle(tester);
@@ -199,7 +194,8 @@ void main() {
                   dataSource: DataSourceMode.real,
                   initialRosterMode: RosterMode.contractSynthetic,
                   apiBaseUrl: 'https://sentry.batstate-u.example',
-                  wsBaseUrl: 'wss://sentry.batstate-u.example/api/v1/ws/updates',
+                  wsBaseUrl:
+                      'wss://sentry.batstate-u.example/api/v1/ws/updates',
                   requestTimeoutMs: 5000,
                   displayTimezone: 'Asia/Manila',
                 ),
@@ -213,8 +209,8 @@ void main() {
       await settle(tester);
 
       expect(find.text('Awaiting parking lot telemetry'), findsOneWidget);
-      expect(find.text('Awaiting live telemetry'), findsAtLeastNWidgets(2));
-      expect(find.text('—'), findsAtLeastNWidgets(4));
+      expect(find.text('Awaiting gate data'), findsOneWidget);
+      expect(find.text('Awaiting review data'), findsOneWidget);
       expect(find.textContaining('Peak:'), findsNothing);
       expect(tester.takeException(), isNull);
     });

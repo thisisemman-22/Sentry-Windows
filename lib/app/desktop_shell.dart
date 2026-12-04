@@ -42,8 +42,12 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (ref.read(appConfigProvider).isReal) {
+      if (ref.read(appConfigProvider).isReal &&
+          ref.read(authControllerProvider).profile?.role.isAdmin == true) {
         ref.read(sentryScenarioProvider.notifier).refreshRealSnapshot();
+        ref
+            .read(desktopOpsControllerProvider.notifier)
+            .refreshRealOpsSnapshot();
       }
     });
   }
@@ -71,9 +75,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     final activeTab = ref.watch(selectedDesktopTabProvider);
     final collapsed = ref.watch(sidebarCollapsedProvider);
     final role = ref.watch(authControllerProvider).role;
-    final visibleTabs = DesktopNavTab.values
-        .where((t) => t.isVisibleFor(role))
-        .toList();
+    final visibleTabs =
+        DesktopNavTab.values.where((t) => t.isVisibleFor(role)).toList();
     final effectiveTab =
         visibleTabs.contains(activeTab) ? activeTab : visibleTabs.first;
 
@@ -146,7 +149,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       ),
       child: KeyedSubtree(
         key: ValueKey(effectiveTab),
-        child: ColoredBox(
+        child: Material(
           color: p.bg,
           child: DesktopViewRouter(tab: effectiveTab),
         ),
@@ -233,7 +236,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 // Sidebar
 // ---------------------------------------------------------------------------
 
-class _Sidebar extends ConsumerWidget {
+class _Sidebar extends ConsumerStatefulWidget {
   final bool collapsed;
   final bool floating;
   final DesktopNavTab activeTab;
@@ -248,9 +251,61 @@ class _Sidebar extends ConsumerWidget {
     required this.onToggleTheme,
   });
 
+  static final ThemeData _railTheme = SentryTheme.dark();
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = SentryPalette.of(context);
+  ConsumerState<_Sidebar> createState() => _SidebarState();
+}
+
+class _SidebarState extends ConsumerState<_Sidebar> {
+  DesktopNavTab? _expandedTab;
+  DesktopNavTab? _hoveredTab;
+  Timer? _hoverTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _expandedTab = widget.activeTab;
+  }
+
+  @override
+  void didUpdateWidget(covariant _Sidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeTab != widget.activeTab) {
+      _hoverTimer?.cancel();
+      _hoveredTab = null;
+      _expandedTab = widget.activeTab;
+    }
+  }
+
+  @override
+  void dispose() {
+    _hoverTimer?.cancel();
+    super.dispose();
+  }
+
+  static bool _hasSubmenu(DesktopNavTab tab, UserRole role) {
+    if (!role.isAdmin) return false;
+    return switch (tab) {
+      DesktopNavTab.users ||
+      DesktopNavTab.vehiclesRfid ||
+      DesktopNavTab.parking ||
+      DesktopNavTab.guests ||
+      DesktopNavTab.monitoring =>
+        true,
+      _ => false,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) => KeyedSubtree(
+        key: widget.floating ? const Key('floating_sidebar_rail') : null,
+        child: Theme(
+            data: _Sidebar._railTheme,
+            child: Builder(builder: (ctx) => _buildRail(ctx))),
+      );
+
+  Widget _buildRail(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
     final profile = authState.profile;
@@ -258,28 +313,195 @@ class _Sidebar extends ConsumerWidget {
     final visibleTabs = DesktopNavTab.values
         .where((t) => t.isVisibleFor(profile.role))
         .toList();
-    final kpis = ref.watch(
-        sentryScenarioProvider.select((s) => s.computeDashboardKpis()));
+    final kpis = ref
+        .watch(sentryScenarioProvider.select((s) => s.computeDashboardKpis()));
     final overdueGuestCount = ref.watch(desktopOpsControllerProvider.select(
         (o) => o.guestVisitRequests.where((g) => g.isOverdue()).length));
-    final width = collapsed ? 84.0 : 252.0;
-    final railColor =
-        floating && p.isDark ? const Color(0xEB121215) : p.card;
+    final collapsed = widget.collapsed;
+    final activeTab = widget.activeTab;
+    final width = collapsed ? 72.0 : 230.0;
+    final isDark = themeMode == ThemeMode.dark;
+    final railGradient = isDark
+        ? const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF280B12),
+              Color(0xFF17080C),
+              Color(0xFF0E080A),
+            ],
+          )
+        : const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF9F1028),
+              Color(0xFF7B0A1D),
+              Color(0xFF540714),
+            ],
+          );
+    final railBorderColor = isDark
+        ? SentryColors.crimson.withValues(alpha: 0.30)
+        : const Color(0xFF430510);
+
+    final effectiveExpanded = _hoveredTab ?? _expandedTab;
+
+    void selectSubItem({
+      required DesktopNavTab parent,
+      required VoidCallback applyState,
+    }) {
+      _hoverTimer?.cancel();
+      applyState();
+      setState(() {
+        _hoveredTab = null;
+        _expandedTab = parent;
+      });
+      widget.onSelect(parent);
+    }
+
+    List<Widget> buildSubmenuItems(DesktopNavTab tab) {
+      if (collapsed || !profile.role.isAdmin) {
+        return const [];
+      }
+      final usersSub = ref.watch(usersSubTabProvider);
+      final vehiclesSub = ref.watch(vehiclesRfidSubTabProvider);
+      final guestsSub = ref.watch(guestsSubTabProvider);
+      final monitoringSub = ref.watch(monitoringSubTabProvider);
+      final parkingLot = ref.watch(selectedParkingLotProvider);
+
+      return switch (tab) {
+        DesktopNavTab.users => [
+            for (final item in const [
+              (0, 'Directory'),
+              (1, 'Register User'),
+              (2, 'Face Enrollment'),
+              (3, 'OTP & Activation'),
+            ])
+              _NavSubItem(
+                key: Key('users_subtab_${item.$1}'),
+                label: item.$2,
+                selected:
+                    activeTab == DesktopNavTab.users && usersSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.users,
+                  applyState: () =>
+                      ref.read(usersSubTabProvider.notifier).state = item.$1,
+                ),
+              ),
+          ],
+        DesktopNavTab.vehiclesRfid => [
+            for (final item in const [
+              (0, 'Vehicles'),
+              (1, 'Vehicle Requests'),
+              (2, 'RFID Tags'),
+            ])
+              _NavSubItem(
+                key: Key('vehicles_rfid_subtab_${item.$1}'),
+                label: item.$2,
+                selected: activeTab == DesktopNavTab.vehiclesRfid &&
+                    vehiclesSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.vehiclesRfid,
+                  applyState: () => ref
+                      .read(vehiclesRfidSubTabProvider.notifier)
+                      .state = item.$1,
+                ),
+              ),
+          ],
+        DesktopNavTab.parking => [
+            _NavSubItem(
+              key: const Key('parking_subtab_map'),
+              label: 'Parking Map',
+              selected: activeTab == DesktopNavTab.parking &&
+                  parkingLot != 'MATRIX' &&
+                  parkingLot != 'RULES',
+              onTap: () => selectSubItem(
+                parent: DesktopNavTab.parking,
+                applyState: () {
+                  ref.read(selectedParkingLotProvider.notifier).state =
+                      ref.read(lastParkingMapLotProvider);
+                },
+              ),
+            ),
+            _NavSubItem(
+              key: const Key('parking_tab_MATRIX'),
+              label: 'Building Routing',
+              selected:
+                  activeTab == DesktopNavTab.parking && parkingLot == 'MATRIX',
+              onTap: () => selectSubItem(
+                parent: DesktopNavTab.parking,
+                applyState: () =>
+                    ref.read(selectedParkingLotProvider.notifier).state =
+                        'MATRIX',
+              ),
+            ),
+            _NavSubItem(
+              key: const Key('parking_tab_RULES'),
+              label: 'Parking Rules',
+              selected:
+                  activeTab == DesktopNavTab.parking && parkingLot == 'RULES',
+              onTap: () => selectSubItem(
+                parent: DesktopNavTab.parking,
+                applyState: () =>
+                    ref.read(selectedParkingLotProvider.notifier).state =
+                        'RULES',
+              ),
+            ),
+          ],
+        DesktopNavTab.guests => [
+            for (final item in const [
+              (0, 'Visit Requests'),
+              (1, 'Guest Accounts'),
+              (2, 'Overdue & History'),
+            ])
+              _NavSubItem(
+                key: Key('guests_subtab_${item.$1}'),
+                label: item.$2,
+                selected:
+                    activeTab == DesktopNavTab.guests && guestsSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.guests,
+                  applyState: () =>
+                      ref.read(guestsSubTabProvider.notifier).state = item.$1,
+                ),
+              ),
+          ],
+        DesktopNavTab.monitoring => [
+            for (final item in const [
+              (0, 'Live Gates'),
+              (1, 'Review Cases'),
+              (2, 'Entries & Exits'),
+              (3, 'Cameras & Devices'),
+              (4, 'Guard Accounts'),
+            ])
+              _NavSubItem(
+                key: Key('monitoring_subtab_${item.$1}'),
+                label: item.$2,
+                selected: activeTab == DesktopNavTab.monitoring &&
+                    monitoringSub == item.$1,
+                onTap: () => selectSubItem(
+                  parent: DesktopNavTab.monitoring,
+                  applyState: () => ref
+                      .read(monitoringSubTabProvider.notifier)
+                      .state = item.$1,
+                ),
+              ),
+          ],
+        _ => const [],
+      };
+    }
 
     return AnimatedContainer(
-      key: floating ? const Key('floating_sidebar_rail') : null,
       duration: SentryMotion.of(context, SentryMotion.medium),
       curve: SentryMotion.emphasized,
-      margin: floating ? const EdgeInsets.fromLTRB(12, 12, 0, 12) : EdgeInsets.zero,
+      margin: EdgeInsets.zero,
       width: width,
       decoration: BoxDecoration(
-        color: railColor,
-        borderRadius: BorderRadius.circular(floating ? 20 : 0),
-        border: floating ? Border.all(color: p.line, width: 1) : null,
-        boxShadow: floating ? p.shadowSoft : null,
+        gradient: railGradient,
+        border: Border(right: BorderSide(color: railBorderColor)),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(floating ? 19 : 0),
+        borderRadius: BorderRadius.zero,
         child: OverflowBox(
           alignment: Alignment.topLeft,
           minWidth: width,
@@ -292,38 +514,27 @@ class _Sidebar extends ConsumerWidget {
                 padding: EdgeInsets.fromLTRB(collapsed ? 24 : 20, 20, 14, 18),
                 child: Row(
                   children: [
-                    const SentryInteractiveLogo(size: 32),
+                    const SentryInteractiveLogo.inverted(size: 34),
                     if (!collapsed) ...[
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text.rich(
-                              TextSpan(
-                                children: const [
-                                  TextSpan(text: 'SENT'),
-                                  TextSpan(
-                                    text: 'RY',
-                                    style:
-                                        TextStyle(color: SentryColors.crimson),
-                                  ),
-                                ],
+                            Text('SENTRY',
                                 style: SentryTheme.display(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: p.text,
-                                  letterSpacing: 1.2,
-                                ),
-                              ),
-                            ),
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    letterSpacing: .8)),
                             const SizedBox(height: 2),
                             Text(
-                              'BATSTATEU TNEU · ALANGILAN',
+                              'Alangilan campus',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: SentryTheme.eyebrow(color: p.muted)
-                                  .copyWith(fontSize: 9.5),
+                              style: SentryTheme.eyebrow(
+                                color: Colors.white.withValues(alpha: 0.72),
+                              ).copyWith(fontSize: 9.5),
                             ),
                           ],
                         ),
@@ -333,52 +544,147 @@ class _Sidebar extends ConsumerWidget {
                 ),
               ),
 
-              // Navigation
+              // Navigation with fluid single-accordion collapse & hover-to-peek
               Expanded(
                 child: FocusTraversalGroup(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < visibleTabs.length; i++) ...[
-                          if (_sectionLabelFor(visibleTabs[i],
-                                  isAdmin: profile.role.isAdmin) !=
-                              null)
-                            _NavSectionLabel(
-                              label: _sectionLabelFor(
-                                visibleTabs[i],
-                                isAdmin: profile.role.isAdmin,
-                              )!,
-                              collapsed: collapsed,
-                            ),
-                          _NavItem(
-                            key: Key('nav_tab_${visibleTabs[i].name}'),
-                            tab: visibleTabs[i],
-                            shortcutNumber: i + 1,
-                            selected: visibleTabs[i] == activeTab,
-                            collapsed: collapsed,
-                            locked: false,
-                            badge: switch (visibleTabs[i]) {
-                              DesktopNavTab.monitoring =>
-                                kpis.activeHoldsAwaitingPassageCount +
-                                    kpis.pendingGuardReviewsCount,
-                              DesktopNavTab.guardReviewQueue =>
-                                kpis.pendingGuardReviewsCount,
-                              DesktopNavTab.guardOverdueGuests =>
-                                overdueGuestCount,
-                              _ => 0,
-                            },
-                            badgeTone: visibleTabs[i] ==
-                                    DesktopNavTab.guardOverdueGuests
-                                ? PillTone.warn
-                                : (kpis.pendingGuardReviewsCount > 0
-                                    ? PillTone.err
-                                    : PillTone.warn),
-                            onTap: () => onSelect(visibleTabs[i]),
-                          ),
+                  child: MouseRegion(
+                    onExit: (_) {
+                      _hoverTimer?.cancel();
+                      if (_hoveredTab != null && mounted) {
+                        setState(() => _hoveredTab = null);
+                      }
+                    },
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < visibleTabs.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 2),
+                            Builder(builder: (context) {
+                              final tab = visibleTabs[i];
+                              final hasSub = _hasSubmenu(tab, profile.role);
+                              final expanded = hasSub &&
+                                  !collapsed &&
+                                  effectiveExpanded == tab;
+                              final subWidgets =
+                                  hasSub ? buildSubmenuItems(tab) : const <Widget>[];
+                              return MouseRegion(
+                                onEnter: (_) {
+                                  if (collapsed || !hasSub) return;
+                                  _hoverTimer?.cancel();
+                                  if (effectiveExpanded == tab) return;
+                                  _hoverTimer = Timer(
+                                    const Duration(milliseconds: 150),
+                                    () {
+                                      if (mounted) {
+                                        setState(() => _hoveredTab = tab);
+                                      }
+                                    },
+                                  );
+                                },
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    _NavItem(
+                                      key: Key('nav_tab_${tab.name}'),
+                                      tab: tab,
+                                      shortcutNumber: i + 1,
+                                      selected: tab == activeTab,
+                                      collapsed: collapsed,
+                                      locked: false,
+                                      hasSubmenu: hasSub,
+                                      submenuExpanded: expanded,
+                                      badge: switch (tab) {
+                                        DesktopNavTab.monitoring =>
+                                          kpis.activeHoldsAwaitingPassageCount +
+                                              kpis.pendingGuardReviewsCount,
+                                        DesktopNavTab.guardReviewQueue =>
+                                          kpis.pendingGuardReviewsCount,
+                                        DesktopNavTab.guardOverdueGuests =>
+                                          overdueGuestCount,
+                                        _ => 0,
+                                      },
+                                      badgeTone: tab ==
+                                              DesktopNavTab.guardOverdueGuests
+                                          ? PillTone.warn
+                                          : (kpis.pendingGuardReviewsCount > 0
+                                              ? PillTone.err
+                                              : PillTone.warn),
+                                      onTap: () {
+                                        _hoverTimer?.cancel();
+                                        if (activeTab == tab &&
+                                            hasSub &&
+                                            !collapsed) {
+                                          setState(() {
+                                            _hoveredTab = null;
+                                            _expandedTab =
+                                                _expandedTab == tab ? null : tab;
+                                          });
+                                          return;
+                                        }
+                                        setState(() {
+                                          _hoveredTab = null;
+                                          _expandedTab = hasSub ? tab : null;
+                                        });
+                                        widget.onSelect(tab);
+                                      },
+                                    ),
+                                    if (hasSub &&
+                                        expanded &&
+                                        subWidgets.isNotEmpty)
+                                      TweenAnimationBuilder<double>(
+                                        key: ValueKey('submenu_${tab.name}'),
+                                        tween:
+                                            Tween<double>(begin: 0.0, end: 1.0),
+                                        duration: SentryMotion.of(
+                                          context,
+                                          const Duration(milliseconds: 170),
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        builder: (context, t, child) =>
+                                            Opacity(
+                                          opacity: (0.25 + 0.75 * t)
+                                              .clamp(0.0, 1.0),
+                                          child: Transform.translate(
+                                            offset: Offset(0, -6 * (1 - t)),
+                                            child: child,
+                                          ),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 20,
+                                            top: 2,
+                                            bottom: 6,
+                                          ),
+                                          child: Container(
+                                            padding: const EdgeInsets.only(
+                                              left: 10,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              border: Border(
+                                                left: BorderSide(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.24),
+                                                  width: 1.5,
+                                                ),
+                                              ),
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: subWidgets,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -395,22 +701,22 @@ class _Sidebar extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            key: floating
+                            key: widget.floating
                                 ? const Key('sidebar_theme_toggle')
                                 : null,
                             tooltip: themeMode == ThemeMode.dark
                                 ? 'Light mode (Ctrl+Shift+L)'
                                 : 'OLED Dark mode (Ctrl+Shift+L)',
-                            onPressed: onToggleTheme,
+                            onPressed: widget.onToggleTheme,
                             icon: Icon(
                               themeMode == ThemeMode.dark
                                   ? Icons.light_mode_outlined
                                   : Icons.dark_mode_outlined,
                               size: 19,
-                              color: p.slate,
+                              color: Colors.white.withValues(alpha: 0.88),
                             ),
                           ),
-                          if (floating)
+                          if (widget.floating)
                             IconButton(
                               key: const Key('sidebar_collapse_toggle'),
                               tooltip: 'Expand sidebar (Ctrl+B)',
@@ -422,8 +728,10 @@ class _Sidebar extends ConsumerWidget {
                                 duration: SentryMotion.of(
                                     context, SentryMotion.medium),
                                 curve: SentryMotion.emphasized,
-                                child: const Icon(
-                                    Icons.keyboard_double_arrow_left_rounded),
+                                child: Icon(
+                                  Icons.keyboard_double_arrow_left_rounded,
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
                               ),
                             ),
                         ],
@@ -440,22 +748,25 @@ class _Sidebar extends ConsumerWidget {
                                 child: Material(
                                   color: Colors.transparent,
                                   child: InkWell(
-                                    key: floating
+                                    key: widget.floating
                                         ? const Key('sidebar_theme_toggle')
                                         : null,
-                                    onTap: onToggleTheme,
+                                    onTap: widget.onToggleTheme,
                                     borderRadius: BorderRadius.circular(12),
                                     child: AnimatedContainer(
-                                      duration: SentryMotion.of(
-                                          context,
+                                      duration: SentryMotion.of(context,
                                           const Duration(milliseconds: 180)),
                                       curve: Curves.easeOutCubic,
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 8),
                                       decoration: BoxDecoration(
-                                        color: p.subtle,
+                                        color: Colors.white
+                                            .withValues(alpha: 0.11),
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: p.line),
+                                        border: Border.all(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.18),
+                                        ),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -465,9 +776,9 @@ class _Sidebar extends ConsumerWidget {
                                                 context, SentryMotion.medium),
                                             transitionBuilder: (c, a) =>
                                                 RotationTransition(
-                                              turns: Tween(
-                                                      begin: 0.75, end: 1.0)
-                                                  .animate(a),
+                                              turns:
+                                                  Tween(begin: 0.75, end: 1.0)
+                                                      .animate(a),
                                               child: FadeTransition(
                                                   opacity: a, child: c),
                                             ),
@@ -477,7 +788,7 @@ class _Sidebar extends ConsumerWidget {
                                                   : Icons.dark_mode_outlined,
                                               key: ValueKey(themeMode),
                                               size: 17,
-                                              color: p.slate,
+                                              color: Colors.white,
                                             ),
                                           ),
                                           const SizedBox(width: 8),
@@ -488,10 +799,10 @@ class _Sidebar extends ConsumerWidget {
                                                   : 'Light mode',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
+                                              style: const TextStyle(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w600,
-                                                color: p.text,
+                                                color: Colors.white,
                                               ),
                                             ),
                                           ),
@@ -503,7 +814,7 @@ class _Sidebar extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          if (floating) ...[
+                          if (widget.floating) ...[
                             const SizedBox(width: 6),
                             IconButton(
                               key: const Key('sidebar_collapse_toggle'),
@@ -516,8 +827,10 @@ class _Sidebar extends ConsumerWidget {
                                 duration: SentryMotion.of(
                                     context, SentryMotion.medium),
                                 curve: SentryMotion.emphasized,
-                                child: const Icon(
-                                    Icons.keyboard_double_arrow_left_rounded),
+                                child: Icon(
+                                  Icons.keyboard_double_arrow_left_rounded,
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
                               ),
                             ),
                           ],
@@ -530,42 +843,6 @@ class _Sidebar extends ConsumerWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-String? _sectionLabelFor(DesktopNavTab tab, {required bool isAdmin}) {
-  if (!isAdmin) return null;
-  return switch (tab) {
-    DesktopNavTab.dashboard => 'OPERATIONS',
-    DesktopNavTab.users => 'DIRECTORY & FLEET',
-    DesktopNavTab.audit => 'SYSTEM',
-    _ => null,
-  };
-}
-
-class _NavSectionLabel extends StatelessWidget {
-  final String label;
-  final bool collapsed;
-  const _NavSectionLabel({required this.label, required this.collapsed});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    if (collapsed) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 20),
-        child: Divider(height: 1, color: p.line),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 16, 8, 8),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: SentryTheme.eyebrow(color: p.muted),
       ),
     );
   }
@@ -604,15 +881,18 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
         .toList();
     final people = (!isAdmin || q.isEmpty)
         ? const []
-        : sys.participantDirectory.where((u) {
-            final plates = u.vehicles
-                .map((v) => (v.plateNumberDisplay ?? '').toUpperCase())
-                .join(' ');
-            return u.userCode.contains(q) ||
-                u.fullName.toUpperCase().contains(q) ||
-                plates.contains(q) ||
-                plates.replaceAll(' ', '').contains(q.replaceAll(' ', ''));
-          }).take(6).toList();
+        : sys.participantDirectory
+            .where((u) {
+              final plates = u.vehicles
+                  .map((v) => (v.plateNumberDisplay ?? '').toUpperCase())
+                  .join(' ');
+              return u.userCode.contains(q) ||
+                  u.fullName.toUpperCase().contains(q) ||
+                  plates.contains(q) ||
+                  plates.replaceAll(' ', '').contains(q.replaceAll(' ', ''));
+            })
+            .take(6)
+            .toList();
 
     void go(DesktopNavTab tab) {
       ref.read(selectedDesktopTabProvider.notifier).state = tab;
@@ -658,9 +938,9 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                       title: Text(t.title),
                       subtitle: Text(t.subtitle,
                           maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Text(
-                          'Ctrl+${visibleRoleTabs.indexOf(t) + 1}',
-                          style: SentryTheme.mono(fontSize: 12, color: p.muted)),
+                      trailing: Text('Ctrl+${visibleRoleTabs.indexOf(t) + 1}',
+                          style:
+                              SentryTheme.mono(fontSize: 12, color: p.muted)),
                       onTap: () => go(t),
                     ),
                   for (final u in people)
@@ -703,6 +983,8 @@ class _NavItem extends StatefulWidget {
   final bool selected;
   final bool collapsed;
   final bool locked;
+  final bool hasSubmenu;
+  final bool submenuExpanded;
   final int badge;
   final PillTone badgeTone;
   final VoidCallback onTap;
@@ -714,6 +996,8 @@ class _NavItem extends StatefulWidget {
     required this.selected,
     required this.collapsed,
     required this.locked,
+    this.hasSubmenu = false,
+    this.submenuExpanded = false,
     required this.badge,
     required this.badgeTone,
     required this.onTap,
@@ -730,22 +1014,24 @@ class _NavItemState extends State<_NavItem> {
   Widget build(BuildContext context) {
     final p = SentryPalette.of(context);
     final sel = widget.selected;
-    final activeCrimson =
-        p.isDark ? SentryColors.crimsonDarkAccent : SentryColors.crimson;
-    final iconColor = sel ? activeCrimson : (_hover ? p.text : p.slate);
-    final textColor = sel ? p.text : (_hover ? p.text : p.slate);
+    final iconColor = sel
+        ? Colors.white
+        : (_hover ? Colors.white : Colors.white.withValues(alpha: 0.80));
+    final textColor = sel
+        ? Colors.white
+        : (_hover ? Colors.white : Colors.white.withValues(alpha: 0.86));
     final shortcut = 'Ctrl+${widget.shortcutNumber}';
     final t = ToneColors.of(context, widget.badgeTone);
 
     final badge = widget.badge > 0
         ? AnimatedContainer(
-            duration: SentryMotion.of(
-                context, const Duration(milliseconds: 180)),
+            duration:
+                SentryMotion.of(context, const Duration(milliseconds: 180)),
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             constraints: const BoxConstraints(minWidth: 24),
             decoration: BoxDecoration(
-              color: sel ? SentryColors.crimson : t.solid,
+              color: sel ? Colors.white.withValues(alpha: 0.24) : t.solid,
               borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
@@ -775,29 +1061,36 @@ class _NavItemState extends State<_NavItem> {
           child: InkWell(
             onTap: widget.onTap,
             borderRadius: BorderRadius.circular(14),
-            focusColor: p.crimson.withValues(alpha: 0.14),
+            focusColor: Colors.white.withValues(alpha: 0.16),
             child: AnimatedContainer(
-              duration: SentryMotion.of(
-                  context, const Duration(milliseconds: 180)),
+              duration:
+                  SentryMotion.of(context, const Duration(milliseconds: 180)),
               curve: Curves.easeOutCubic,
               height: 42,
               padding: EdgeInsets.symmetric(
-                  horizontal: widget.collapsed ? 0 : 12),
+                horizontal: widget.collapsed ? 0 : (_hover && !sel ? 14 : 12),
+              ),
               decoration: BoxDecoration(
                 color: sel
-                    ? SentryColors.crimson
-                        .withValues(alpha: p.isDark ? 0.18 : 0.10)
-                    : (_hover ? p.subtle : Colors.transparent),
-                borderRadius: BorderRadius.circular(11),
+                    ? Colors.white.withValues(alpha: 0.20)
+                    : (_hover
+                        ? Colors.white.withValues(alpha: 0.11)
+                        : Colors.transparent),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: sel
+                      ? Colors.white.withValues(alpha: 0.30)
+                      : (_hover
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.transparent),
+                ),
               ),
               child: widget.collapsed
                   ? Stack(
                       alignment: Alignment.center,
                       children: [
-                        Icon(
-                            sel ? widget.tab.selectedIcon : widget.tab.icon,
-                            size: 21,
-                            color: iconColor),
+                        Icon(sel ? widget.tab.selectedIcon : widget.tab.icon,
+                            size: 20, color: iconColor),
                         if (widget.badge > 0)
                           Positioned(
                             top: 7,
@@ -820,17 +1113,15 @@ class _NavItemState extends State<_NavItem> {
                           duration: SentryMotion.of(
                               context, const Duration(milliseconds: 180)),
                           width: 3,
-                          height: sel ? 18 : 0,
+                          height: sel ? 20 : (_hover ? 12 : 0),
                           decoration: BoxDecoration(
-                            color: activeCrimson,
+                            color: Colors.white,
                             borderRadius: BorderRadius.circular(99),
                           ),
                         ),
-                        SizedBox(width: sel ? 9 : 12),
-                        Icon(
-                            sel ? widget.tab.selectedIcon : widget.tab.icon,
-                            size: 19,
-                            color: iconColor),
+                        SizedBox(width: (sel || _hover) ? 9 : 12),
+                        Icon(sel ? widget.tab.selectedIcon : widget.tab.icon,
+                            size: 19, color: iconColor),
                         const SizedBox(width: 11),
                         Expanded(
                           child: Text(
@@ -850,6 +1141,19 @@ class _NavItemState extends State<_NavItem> {
                               size: 16,
                               color: textColor.withValues(alpha: 0.7)),
                         if (badge != null) badge,
+                        if (widget.hasSubmenu) ...[
+                          const SizedBox(width: 4),
+                          AnimatedRotation(
+                            turns: widget.submenuExpanded ? 0.5 : 0.0,
+                            duration: SentryMotion.of(
+                                context, const Duration(milliseconds: 180)),
+                            child: Icon(
+                              Icons.expand_more_rounded,
+                              size: 16,
+                              color: textColor.withValues(alpha: 0.80),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
             ),
@@ -861,12 +1165,101 @@ class _NavItemState extends State<_NavItem> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Tooltip(
-        message: widget.collapsed
-            ? '${widget.tab.title}  ·  $shortcut'
-            : shortcut,
+        message:
+            widget.collapsed ? '${widget.tab.title}  ·  $shortcut' : shortcut,
         waitDuration: const Duration(milliseconds: 700),
         preferBelow: false,
         child: item,
+      ),
+    );
+  }
+}
+
+class _NavSubItem extends StatefulWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavSubItem({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_NavSubItem> createState() => _NavSubItemState();
+}
+
+class _NavSubItemState extends State<_NavSubItem> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = widget.selected;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: AnimatedContainer(
+              duration:
+                  SentryMotion.of(context, const Duration(milliseconds: 150)),
+              curve: Curves.easeOutCubic,
+              padding: EdgeInsets.fromLTRB(
+                (_hover && !sel) ? 12 : 10,
+                7,
+                10,
+                7,
+              ),
+              decoration: BoxDecoration(
+                color: sel
+                    ? Colors.white.withValues(alpha: 0.18)
+                    : (_hover
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.transparent),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: SentryMotion.of(
+                        context, const Duration(milliseconds: 150)),
+                    width: sel ? 5 : (_hover ? 4 : 0),
+                    height: sel ? 5 : (_hover ? 4 : 0),
+                    margin: EdgeInsets.only(right: (sel || _hover) ? 8 : 0),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                        color: sel
+                            ? Colors.white
+                            : (_hover
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.78)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -881,8 +1274,7 @@ class _OperatorChip extends ConsumerWidget {
     final parts = profile.fullName.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty) return '?';
     final first = parts.first.isNotEmpty ? parts.first[0] : '';
-    final last =
-        parts.length > 1 && parts.last.isNotEmpty ? parts.last[0] : '';
+    final last = parts.length > 1 && parts.last.isNotEmpty ? parts.last[0] : '';
     return (first + last).toUpperCase();
   }
 
@@ -1021,52 +1413,73 @@ class _OperatorChip extends ConsumerWidget {
         ],
         builder: (context, controller, _) => Tooltip(
           message: '${profile.fullName} · ${_roleLabel()}',
-          child: Material(
-            color: p.subtle,
-            borderRadius: BorderRadius.circular(18),
-            child: InkWell(
-              key: const Key('operator_account_menu_button'),
-              borderRadius: BorderRadius.circular(18),
-              onTap: () =>
-                  controller.isOpen ? controller.close() : controller.open(),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: collapsed ? 8 : 10,
-                  vertical: collapsed ? 10 : 8,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Material(
+              color: Colors.white.withValues(alpha: 0.11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.18),
                 ),
-                child: collapsed
-                    ? Center(child: avatar)
-                    : Row(
-                        children: [
-                          avatar,
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  profile.fullName,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                                Text(
-                                  _roleLabel(),
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
+              ),
+              child: InkWell(
+                key: const Key('operator_account_menu_button'),
+                borderRadius: BorderRadius.circular(18),
+                hoverColor: Colors.white.withValues(alpha: 0.10),
+                onTap: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: collapsed ? 8 : 10,
+                    vertical: collapsed ? 10 : 8,
+                  ),
+                  child: collapsed
+                      ? Center(child: avatar)
+                      : Row(
+                          children: [
+                            avatar,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    profile.fullName,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(color: Colors.white),
+                                  ),
+                                  Text(
+                                    _roleLabel(),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.74),
+                                        ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(Icons.unfold_more_rounded,
-                              size: 18, color: p.muted),
-                        ],
-                      ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.unfold_more_rounded,
+                              size: 18,
+                              color: Colors.white.withValues(alpha: 0.78),
+                            ),
+                          ],
+                        ),
+                ),
               ),
             ),
           ),
@@ -1075,8 +1488,9 @@ class _OperatorChip extends ConsumerWidget {
     );
   }
 
-  String _roleLabel() =>
-      profile.role.isAdmin ? 'Administrator' : 'Guard · ${profile.assignedStation}';
+  String _roleLabel() => profile.role.isAdmin
+      ? 'Administrator'
+      : 'Guard · ${profile.assignedStation}';
 }
 
 // ---------------------------------------------------------------------------
@@ -1095,157 +1509,208 @@ class _TopBar extends ConsumerWidget {
     final config = ref.watch(appConfigProvider);
     final themeMode = ref.watch(themeModeProvider);
     final role = ref.watch(authControllerProvider).role;
-    final visibleTabs = DesktopNavTab.values
-        .where((t) => t.isVisibleFor(role))
-        .toList();
+    final visibleTabs =
+        DesktopNavTab.values.where((t) => t.isVisibleFor(role)).toList();
     final rawTab = ref.watch(selectedDesktopTabProvider);
     final activeTab = visibleTabs.contains(rawTab) ? rawTab : visibleTabs.first;
-    final wide = MediaQuery.sizeOf(context).width >= 1180;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final wide = screenW >= 1180;
+    final horizontalPad = isMobile ? 16.0 : (screenW < 1320 ? 24.0 : 32.0);
+    final usersSub = ref.watch(usersSubTabProvider).clamp(0, 3);
+    final vehiclesSub = ref.watch(vehiclesRfidSubTabProvider).clamp(0, 2);
+    final guestsSub = ref.watch(guestsSubTabProvider).clamp(0, 2);
+    final monitoringSub = ref.watch(monitoringSubTabProvider).clamp(0, 4);
+    final parkingLot = ref.watch(selectedParkingLotProvider);
+    final breadcrumbTitle = !role.isAdmin
+        ? activeTab.title
+        : switch (activeTab) {
+            DesktopNavTab.users =>
+              'Users  /  ${const ['Directory', 'Register User', 'Face Enrollment', 'OTP & Activation'][usersSub]}',
+            DesktopNavTab.vehiclesRfid =>
+              'Vehicles & RFID  /  ${const ['Vehicles', 'Vehicle Requests', 'RFID Tags'][vehiclesSub]}',
+            DesktopNavTab.parking => parkingLot == 'MATRIX'
+                ? 'Parking  /  Building Routing'
+                : (parkingLot == 'RULES'
+                    ? 'Parking  /  Parking Rules'
+                    : 'Parking  /  Map ($parkingLot)'),
+            DesktopNavTab.guests =>
+              'Guests  /  ${const ['Visit Requests', 'Guest Accounts', 'Overdue & History'][guestsSub]}',
+            DesktopNavTab.monitoring =>
+              'Monitoring  /  ${const ['Live Gates', 'Review Cases', 'Entries & Exits', 'Cameras & Devices', 'Guard Accounts'][monitoringSub]}',
+            _ => activeTab.title,
+          };
 
     return Container(
-      height: 54,
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24),
+      height: 56,
+      padding: EdgeInsets.symmetric(horizontal: horizontalPad),
       decoration: BoxDecoration(
         color: p.bg,
         border: Border(bottom: BorderSide(color: p.line)),
       ),
-      child: Row(
-        children: [
-          if (isMobile) ...[
-            Builder(
-              builder: (ctx) => IconButton(
-                tooltip: 'Open navigation menu',
-                onPressed: () => Scaffold.of(ctx).openDrawer(),
-                icon: const Icon(Icons.menu_rounded),
-              ),
-            ),
-            const SizedBox(width: 4),
-          ] else ...[
-            Text(
-              activeTab.title,
-              style: SentryTheme.display(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: p.text,
-              ),
-            ),
-            const SizedBox(width: 12),
-          ],
-          Flexible(
-            child: _ConnectionStatus(
-              wsState: ws,
-              isMobile: isMobile,
-              onResync: () => ref
-                  .read(sentryScenarioProvider.notifier)
-                  .forceFullSnapshotResync(),
-            ),
-          ),
-          const Spacer(),
-          Tooltip(
-            message: 'Quick jump (Ctrl+K)',
-            child: isMobile
-                ? IconButton(
-                    key: const Key('open_command_palette_button'),
-                    onPressed: () => showCommandPalette(context, ref),
-                    icon: const Icon(Icons.search_rounded),
-                  )
-                : OutlinedButton.icon(
-                    key: const Key('open_command_palette_button'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      backgroundColor: p.subtle,
-                    ),
-                    onPressed: () => showCommandPalette(context, ref),
-                    icon: const Icon(Icons.search_rounded, size: 16),
-                    label: Text(
-                      wide ? 'Search  ·  Ctrl+K' : 'Ctrl+K',
-                      style: TextStyle(fontSize: 12.5, color: p.slate),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1480),
+          child: Row(
+            children: [
+              if (isMobile) ...[
+                Builder(
+                  builder: (ctx) => IconButton(
+                    tooltip: 'Open navigation menu',
+                    onPressed: () => Scaffold.of(ctx).openDrawer(),
+                    icon: const Icon(Icons.menu_rounded),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ] else ...[
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: wide ? 340 : 210),
+                  child: Text(
+                    breadcrumbTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SentryTheme.display(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.text,
                     ),
                   ),
-          ),
-          const SizedBox(width: 8),
-          // When in Developer Test Mode (isMock), show the DEV pill that opens demo controls.
-          // In production mode (real), show only the calm Manila clock with no demo triggers.
-          if (config.isMock)
-            Tooltip(
-              message: 'Developer test mode · open simulator tools',
-              child: InkWell(
-                key: const Key('open_demo_controls_button'),
-                borderRadius: BorderRadius.circular(999),
-                onTap: () => showDemoControlsSheet(context),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _ConnectionStatus(
+                    wsState: ws,
+                    simulated: config.isMock,
+                    isMobile: isMobile,
+                    onResync: () => ref
+                        .read(sentryScenarioProvider.notifier)
+                        .forceFullSnapshotResync(),
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: 'Quick jump (Ctrl+K)',
+                child: isMobile
+                    ? IconButton(
+                        key: const Key('open_command_palette_button'),
+                        onPressed: () => showCommandPalette(context, ref),
+                        icon: const Icon(Icons.search_rounded),
+                      )
+                    : OutlinedButton.icon(
+                        key: const Key('open_command_palette_button'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          backgroundColor: p.card,
+                          side: BorderSide(color: p.line),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: () => showCommandPalette(context, ref),
+                        icon: const Icon(Icons.search_rounded, size: 15.5),
+                        label: Text(
+                          wide ? 'Search  ·  Ctrl+K' : 'Ctrl+K',
+                          style: TextStyle(fontSize: 12.5, color: p.slate),
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              // When in Developer Test Mode (isMock), show the Demo pill alongside
+              // the single calm local clock chip in the top bar.
+              if (config.isMock) ...[
+                Tooltip(
+                  message: 'Developer test mode · open simulator tools',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const Key('open_demo_controls_button'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => showDemoControlsSheet(context),
+                      child: Container(
+                        height: 34,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: p.card,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.line),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: p.warn,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Demo',
+                              style: SentryTheme.mono(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (!isMobile) const SizedBox(width: 8),
+              ],
+              if (!isMobile)
+                Container(
+                  key: const Key('topbar_local_clock'),
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: p.subtle,
-                    borderRadius: BorderRadius.circular(999),
+                    color: p.card,
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: p.line),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: p.warn,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'DEV',
-                        style: SentryTheme.mono(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: p.text,
-                        ),
-                      ),
-                      if (!isMobile) ...[
-                        const SizedBox(width: 10),
-                        const _ManilaClock(),
-                      ],
+                      Icon(Icons.schedule_rounded, size: 14, color: p.crimson),
+                      const SizedBox(width: 7),
+                      const _ManilaClock(),
                     ],
                   ),
                 ),
-              ),
-            )
-          else if (!isMobile)
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: p.subtle,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: p.line),
-              ),
-              child: const _ManilaClock(),
-            ),
-          if (isMobile) ...[
-            const SizedBox(width: 4),
-            IconButton(
-              key: const Key('sidebar_theme_toggle'),
-              tooltip: themeMode == ThemeMode.dark
-                  ? 'Light mode (Ctrl+Shift+L)'
-                  : 'OLED Dark mode (Ctrl+Shift+L)',
-              onPressed: onToggleTheme,
-              icon: AnimatedSwitcher(
-                duration: SentryMotion.of(context, SentryMotion.medium),
-                transitionBuilder: (c, a) => RotationTransition(
-                  turns: Tween(begin: 0.75, end: 1.0).animate(a),
-                  child: FadeTransition(opacity: a, child: c),
+              if (isMobile) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  key: const Key('sidebar_theme_toggle'),
+                  tooltip: themeMode == ThemeMode.dark
+                      ? 'Light mode (Ctrl+Shift+L)'
+                      : 'OLED Dark mode (Ctrl+Shift+L)',
+                  onPressed: onToggleTheme,
+                  icon: AnimatedSwitcher(
+                    duration: SentryMotion.of(context, SentryMotion.medium),
+                    transitionBuilder: (c, a) => RotationTransition(
+                      turns: Tween(begin: 0.75, end: 1.0).animate(a),
+                      child: FadeTransition(opacity: a, child: c),
+                    ),
+                    child: Icon(
+                      themeMode == ThemeMode.dark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      key: ValueKey(themeMode),
+                    ),
+                  ),
                 ),
-                child: Icon(
-                  themeMode == ThemeMode.dark
-                      ? Icons.light_mode_outlined
-                      : Icons.dark_mode_outlined,
-                  key: ValueKey(themeMode),
-                ),
-              ),
-            ),
-          ],
-        ],
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1253,11 +1718,13 @@ class _TopBar extends ConsumerWidget {
 
 class _ConnectionStatus extends StatelessWidget {
   final WsStreamState wsState;
+  final bool simulated;
   final VoidCallback onResync;
   final bool isMobile;
 
   const _ConnectionStatus({
     required this.wsState,
+    required this.simulated,
     required this.onResync,
     this.isMobile = false,
   });
@@ -1269,22 +1736,22 @@ class _ConnectionStatus extends StatelessWidget {
     final isConnected = status == WsConnectionStatus.connected;
     final isReconnecting = status == WsConnectionStatus.reconnecting;
     final color = isConnected
-        ? p.ok
+        ? p.crimson
         : isReconnecting
             ? p.warn
             : p.err;
     final tint = isConnected
-        ? p.okTint
+        ? Colors.transparent
         : isReconnecting
             ? p.warnTint
             : p.errTint;
     final text = isConnected
-        ? p.okText
+        ? p.slate
         : isReconnecting
             ? p.warnText
             : p.errText;
     final label = isConnected
-        ? 'Live'
+        ? (simulated ? 'Simulation' : 'Live')
         : isReconnecting
             ? 'Connecting'
             : 'Polling';
@@ -1315,13 +1782,6 @@ class _ConnectionStatus extends StatelessWidget {
                   color: text,
                 ),
               ),
-              if (!isMobile && wsState.lastSyncedAtUtc != null && isConnected) ...[
-                const SizedBox(width: 6),
-                Text(
-                  'synced ${ManilaTime.formatTimeOnly(wsState.lastSyncedAtUtc)}',
-                  style: TextStyle(fontSize: 12, color: text.withValues(alpha: 0.8)),
-                ),
-              ],
               if (!isMobile && !isConnected) ...[
                 const SizedBox(width: 8),
                 TextButton.icon(
@@ -1359,7 +1819,9 @@ class _ManilaClockState extends State<_ManilaClock> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now().toUtc());
+      if (mounted) {
+        setState(() => _now = DateTime.now().toUtc());
+      }
     });
   }
 

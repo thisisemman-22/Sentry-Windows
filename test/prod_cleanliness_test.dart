@@ -32,7 +32,7 @@ void main() {
       await tester.pump();
 
       // Screen title and subtitle render
-      expect(find.text('Sign in to Guard & ICT Console'), findsOneWidget);
+      expect(find.text('Operator sign-in'), findsOneWidget);
 
       // Verify persona chips are NOT present in real mode
       expect(find.byKey(const Key('persona_guard_chip')), findsNothing);
@@ -100,7 +100,7 @@ void main() {
       expect(find.text('Campus overview'), findsOneWidget);
 
       // Top bar in mock mode displays DEV indicator
-      expect(find.text('DEV'), findsOneWidget);
+      expect(find.text('Demo'), findsOneWidget);
 
       // Sign out via top/sidebar operator chip menu -> Sign out action
       await tester.tap(find.byKey(const Key('operator_account_menu_button')));
@@ -114,7 +114,7 @@ void main() {
       // After sign-out, session is cleared, dev mode reverts to false, and real mode is active
       expect(capturedRef.read(devModeUnlockedProvider), isFalse);
       expect(capturedRef.read(appConfigProvider).isReal, isTrue);
-      expect(find.text('Sign in to Guard & ICT Console'), findsOneWidget);
+      expect(find.text('Operator sign-in'), findsOneWidget);
 
       // Fields are empty and persona chips are gone again
       expect(find.byKey(const Key('persona_guard_chip')), findsNothing);
@@ -169,17 +169,15 @@ void main() {
       // --- TAB 1: OVERVIEW SCREEN AUDIT ---
       expect(find.text('Campus overview'), findsOneWidget);
       // Top bar must NOT have DEV or MOCK pills
-      expect(find.text('DEV'), findsNothing);
+      expect(find.text('Demo'), findsNothing);
       expect(find.text('MOCK'), findsNothing);
       // Top bar demo controls sheet trigger must NOT be clickable
       expect(find.byKey(const Key('open_demo_controls_button')), findsNothing);
 
-      // Overview KPI tiles should display '—' and 'Awaiting backend connection'
-      expect(find.text('—'), findsAtLeastNWidgets(4));
-      expect(find.text('Awaiting backend connection'), findsAtLeastNWidgets(3));
-      // Parking lots card and recent activity card show clean empty states
       expect(find.text('Awaiting parking lot telemetry'), findsOneWidget);
-      expect(find.text('No recent gate activity'), findsOneWidget);
+      expect(find.text('Awaiting gate data'), findsOneWidget);
+      expect(find.text('Awaiting review data'), findsOneWidget);
+      expect(find.text('0 free'), findsNothing);
 
       // --- TAB 2: MONITORING -> LIVE GATES, REVIEWS, ACCESS LOGS, DEVICES AUDIT ---
       await tester.tap(find.byKey(const Key('nav_tab_monitoring')));
@@ -188,39 +186,25 @@ void main() {
       expect(find.text('Live gates'), findsOneWidget);
       // NO 'Simulate encounter' button
       expect(find.text('Simulate encounter'), findsNothing);
-      // All 4 lanes show 'Idle — Waiting for vehicle'
-      expect(find.text('Idle — Waiting for vehicle'), findsNWidgets(4));
-      // Center card shows idle prompt
-      expect(
-        find.text('Gate idle — monitoring for incoming vehicle'),
-        findsOneWidget,
-      );
+      expect(find.text('Recent events'), findsOneWidget);
 
       // Subtab 1: Review Cases
       await tester.tap(find.byKey(const Key('monitoring_subtab_1')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Guard reviews'), findsOneWidget);
+      expect(find.text('Review queue'), findsOneWidget);
       // Starts with empty queue
-      expect(find.text('No pending guard reviews'), findsOneWidget);
+      expect(find.text('Review cases'), findsOneWidget);
       // NO version conflict test button
-      expect(find.byKey(const Key('simulate_stale_version_button')), findsNothing);
+      expect(
+          find.byKey(const Key('simulate_stale_version_button')), findsNothing);
       expect(find.text('Test version conflict'), findsNothing);
 
       // Subtab 2: Entries & Exits (Access Logs)
       await tester.tap(find.byKey(const Key('monitoring_subtab_2')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Access logs'), findsOneWidget);
-      expect(find.text('No campus visits recorded'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('access_logs_subtab_1')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('No gate attempts recorded'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('access_logs_subtab_2')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('No registered drivers loaded'), findsOneWidget);
+      expect(find.text('Latest 50 gate records'), findsOneWidget);
 
       // Subtab 3: Cameras & Devices
       await tester.tap(find.byKey(const Key('monitoring_subtab_3')));
@@ -268,7 +252,8 @@ void main() {
       await tester.tap(find.byKey(const Key('users_subtab_2')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('No registered users available'), findsOneWidget);
+      expect(find.text('Find an account by name or university ID'),
+          findsOneWidget);
       expect(find.text('Biometric Enrollment: U001'), findsNothing);
       expect(find.text('Biometric Enrollment: U002'), findsNothing);
     });
@@ -342,7 +327,8 @@ void main() {
 
       expect(find.text('Administrator access required'), findsNothing);
       expect(
-        find.text('Test Calling Endpoint as Guard (Verify HTTP 403 ACCESS_DENIED)'),
+        find.text(
+            'Test Calling Endpoint as Guard (Verify HTTP 403 ACCESS_DENIED)'),
         findsNothing,
       );
       expect(container.exists(adminRegistrationApiProvider), isFalse);

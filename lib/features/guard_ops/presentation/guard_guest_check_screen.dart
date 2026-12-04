@@ -27,14 +27,14 @@ class GuardGuestCheckScreen extends ConsumerStatefulWidget {
       _GuardGuestCheckScreenState();
 }
 
-class _GuardGuestCheckScreenState
-    extends ConsumerState<GuardGuestCheckScreen> {
+class _GuardGuestCheckScreenState extends ConsumerState<GuardGuestCheckScreen> {
   final TextEditingController _codeCtrl = TextEditingController();
   bool _isBusy = false;
   bool _idChecked = true;
   String? _errorCode;
   String? _errorMessage;
   String? _confirmedBanner;
+  GuestPassLookupDto? _lastConfirmedLookup;
   Timer? _countdownTimer;
 
   @override
@@ -56,7 +56,8 @@ class _GuardGuestCheckScreenState
         _countdownTimer?.cancel();
         return;
       }
-      final until = ref.read(desktopOpsControllerProvider).guestPassLockoutUntilUtc;
+      final until =
+          ref.read(desktopOpsControllerProvider).guestPassLockoutUntilUtc;
       if (until == null || !DateTime.now().toUtc().isBefore(until)) {
         _countdownTimer?.cancel();
         _countdownTimer = null;
@@ -78,21 +79,41 @@ class _GuardGuestCheckScreenState
     final res = await ref
         .read(desktopOpsControllerProvider.notifier)
         .lookupGuestGatePass(rawInput: _codeCtrl.text, actor: actor);
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     final lockout =
         ref.read(desktopOpsControllerProvider).guestPassLockoutUntilUtc;
     _syncLockoutTimer(lockout);
     setState(() {
       _isBusy = false;
-      if (!res.ok) {
+      if (res.ok) {
+        _lastConfirmedLookup = null;
+      } else {
         _errorCode = res.error?.code;
         _errorMessage = res.error?.message ?? 'Unable to verify guest pass.';
       }
     });
   }
 
+  void _openManualEntryFromLookup(GuestPassLookupDto lookup) {
+    final vt = lookup.vehicleType.toLowerCase();
+    final isFoot = vt == 'foot' || vt == 'pedestrian' || vt == 'walk_in';
+    ref.read(guardManualEntryDraftProvider.notifier).state = (
+      mode: isFoot ? 1 : 0,
+      guestName: lookup.guestFullName,
+      passCode: lookup.passCode,
+      plateOrDesc: lookup.plateNumber,
+      purpose: lookup.purpose,
+    );
+    ref.read(selectedDesktopTabProvider.notifier).state =
+        DesktopNavTab.guardManualEntry;
+  }
+
   Future<void> _confirmPass(GuestPassLookupDto lookup) async {
-    if (_isBusy) return;
+    if (_isBusy) {
+      return;
+    }
     setState(() {
       _isBusy = true;
       _errorCode = null;
@@ -107,12 +128,15 @@ class _GuardGuestCheckScreenState
           idChecked: _idChecked,
           actor: actor,
         );
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       _isBusy = false;
       if (res.ok && res.data != null) {
         _codeCtrl.clear();
         _confirmedBanner = res.data!.message;
+        _lastConfirmedLookup = lookup;
       } else {
         _errorCode = res.error?.code;
         _errorMessage = res.error?.message ?? 'Confirmation failed.';
@@ -202,17 +226,11 @@ class _GuardGuestCheckScreenState
     final normalizedPreview = normalizeGuestPassCode(_codeCtrl.text);
 
     return ScreenScaffold(
+      maxWidth: 800,
       children: [
         const PageIntro(
           title: 'Guest Check',
-          subtitle:
-              'Look up an approved BSUAL guest code, match the guest\'s physical ID, then Confirm so the gate can open by plate.',
-          actions: [
-            InfoHint(
-              'Accepts 4 digits after the fixed BSUAL- prefix or pasted full codes '
-              '(for example "bsual 1234" or "BSUAL-1234"). Three failed lookups trigger a cooldown.',
-            ),
-          ],
+          subtitle: 'Enter the visitor’s pass code, then check their ID.',
         ),
         const SizedBox(height: 22),
 
@@ -268,11 +286,16 @@ class _GuardGuestCheckScreenState
                           child: TextField(
                             key: const Key('guest_check_code_field'),
                             controller: _codeCtrl,
+                            autofocus: true,
+                            style:
+                                SentryTheme.mono(fontSize: 22, color: p.text),
                             enabled: !isLockedOut && !_isBusy,
                             textInputAction: TextInputAction.search,
                             onChanged: (_) => setState(() {}),
                             onSubmitted: (_) {
-                              if (!isLockedOut) _lookupPass();
+                              if (!isLockedOut) {
+                                _lookupPass();
+                              }
                             },
                             decoration: const InputDecoration(
                               hintText: '1234 or paste BSUAL-1234',
@@ -351,6 +374,17 @@ class _GuardGuestCheckScreenState
                     icon: Icons.verified_rounded,
                     title: 'Guest entry confirmed',
                     message: _confirmedBanner!,
+                    action: _lastConfirmedLookup != null &&
+                            _lastConfirmedLookup!.vehicleType.toLowerCase() !=
+                                'car'
+                        ? OutlinedButton.icon(
+                            key: const Key('guest_check_open_manual_entry_btn'),
+                            onPressed: () => _openManualEntryFromLookup(
+                                _lastConfirmedLookup!),
+                            icon: const Icon(Icons.edit_note_rounded, size: 17),
+                            label: const Text('Open Manual Entry'),
+                          )
+                        : null,
                   ),
                 ],
               ],
@@ -477,7 +511,8 @@ class _GuardGuestCheckScreenState
                       value: _idChecked,
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text('Physical ID verified against guest name'),
+                      title:
+                          const Text('Physical ID verified against guest name'),
                       onChanged: _isBusy
                           ? null
                           : (v) => setState(() => _idChecked = v == true),
@@ -498,6 +533,15 @@ class _GuardGuestCheckScreenState
                                 .clearGuestLookup(),
                         child: const Text('Clear'),
                       ),
+                      if (lookup.vehicleType.toLowerCase() != 'car')
+                        OutlinedButton.icon(
+                          key: const Key('guest_check_open_manual_entry_btn'),
+                          onPressed: _isBusy
+                              ? null
+                              : () => _openManualEntryFromLookup(lookup),
+                          icon: const Icon(Icons.edit_note_rounded, size: 18),
+                          label: const Text('Open Manual Entry'),
+                        ),
                       OutlinedButton.icon(
                         key: const Key('guest_check_mismatch_button'),
                         style: OutlinedButton.styleFrom(
@@ -506,15 +550,12 @@ class _GuardGuestCheckScreenState
                         onPressed: _isBusy
                             ? null
                             : () => _reportMismatch(context, lookup),
-                        icon: const Icon(Icons.report_problem_outlined, size: 18),
+                        icon:
+                            const Icon(Icons.report_problem_outlined, size: 18),
                         label: const Text('Report Mismatch'),
                       ),
                       FilledButton.icon(
                         key: const Key('guest_check_confirm_button'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: SentryColors.crimson,
-                          foregroundColor: Colors.white,
-                        ),
                         onPressed: _isBusy || !_idChecked
                             ? null
                             : () => _confirmPass(lookup),

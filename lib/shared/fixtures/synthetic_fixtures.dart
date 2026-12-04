@@ -352,12 +352,12 @@ class SentryFixtures {
     ),
   ];
 
-  // Initial Surveyed Campus Spaces across Lots B1–B5 (92 mapped slots total)
-  // - Lot B1: 29 mapped (27 confirmed formal + 2 unconfirmed far-end L11/R11)
-  // - Lot B2: 32 mapped (10 moto strip + 18 car + 4 informal aisle A1–A4)
-  // - Lot B3: 23 mapped (20 formal incl. PWD R10 & center C1 + 3 informal aisle A1–A3)
-  // - Lot B4: CET (schematic pending; empty until backend supplies spaces)
-  // - Lot B5: 8 overflow bays (B5-OF01..B5-OF08)
+  // Initial Surveyed Campus Spaces across Lots B1–B5 (127 formal + 8 B5 overflow)
+  // - Lot B1 (CET): 50 formal (L1–L21 car, R1–R19 car, M1–M10 moto)
+  // - Lot B2 (STEER Hub): 27 formal (L1–L11 car, M1–M5 parallel car, R1–R11 car)
+  // - Lot B3 (Sparta Gym): 23 formal (L1–L10 car w/ PWD L10, M1–M4 parallel car, R1–R9 car)
+  // - Lot B4 (Albert Einstein): 27 formal (M1–M9 moto, L1–L8 car, R1–R10 car)
+  // - Lot B5 (Overflow): 8 overflow bays (B5-OF01..B5-OF08)
   static List<SpaceDto> buildInitialSpaces([DateTime? nowUtc]) {
     final now = (nowUtc ?? DateTime.now()).toUtc();
     final spaces = <SpaceDto>[];
@@ -399,7 +399,7 @@ class SentryFixtures {
         allocationStatus: allocationStatus,
         confidence: confidence,
         lastObservedAtUtc: now.subtract(Duration(seconds: staleSeconds)),
-        producerId: producerId ?? 'occupancy-lot-${lotCode.toLowerCase()}-01',
+        producerId: producerId ?? 'occupancy-area-${lotCode.toLowerCase()}-01',
         assignmentId: assignmentId,
         visitId: visitId,
         assignedVehicleCode: assignedVehicleCode,
@@ -410,11 +410,11 @@ class SentryFixtures {
     }
 
     // -------------------------------------------------------------------------
-    // LOT B1 — CIT (27 Confirmed + 2 Unconfirmed = 29)
+    // LOT B1 — College of Engineering Technology (50 formal bays)
+    // L1–L21 (21 car), R1–R19 (19 car), M1–M10 (10 moto)
     // -------------------------------------------------------------------------
-    const b1Dist = {'CEAFA': 24, 'CICS': 45, 'REGISTRAR': 65, 'STEERHUB': 90};
-    for (var i = 1; i <= 11; i++) {
-      final isUnconfirmed = i == 11;
+    const b1Dist = {'CET': 12, 'CEAFA': 24, 'CICS': 45, 'STEERHUB': 90};
+    for (var i = 1; i <= 21; i++) {
       String phys = 'available';
       String alloc = 'unassigned';
       double? conf = 0.98;
@@ -443,14 +443,11 @@ class SentryFixtures {
         // Intentional Occupancy Conflict demo bay
         phys = 'occupied';
         alloc = 'unassigned';
-      } else if (i == 7 || i == 9) {
+      } else if ((i >= 6 && i <= 11) || i == 13 || i == 19 || i == 21) {
         phys = 'occupied';
         alloc = 'assigned';
-        assignId = '50000000-0000-4000-8000-00000000010$i';
-        visitId = '60000000-0000-4000-8000-00000000010$i';
-      } else if (isUnconfirmed) {
-        phys = 'unknown';
-        conf = null;
+        assignId = '50000000-0000-4000-8000-0000000010${i.toString().padLeft(2, '0')}';
+        visitId = '60000000-0000-4000-8000-0000000010${i.toString().padLeft(2, '0')}';
       }
 
       spaces.add(
@@ -459,14 +456,10 @@ class SentryFixtures {
           spaceCode: 'B1-L$i',
           lotCode: 'B1',
           slotLabel: 'L$i',
-          category: isUnconfirmed
-              ? SpaceSlotCategory.unconfirmedFarEnd
-              : SpaceSlotCategory.formal,
-          isFarEnd: isUnconfirmed,
           physicalStatus: phys,
           allocationStatus: alloc,
           confidence: conf,
-          producerId: 'occupancy-lot-b1-01',
+          producerId: 'occupancy-area-b1-01',
           assignmentId: assignId,
           visitId: visitId,
           assignedVehicleCode: veh,
@@ -477,9 +470,7 @@ class SentryFixtures {
       );
     }
 
-    for (var i = 1; i <= 11; i++) {
-      final isFarEnd = i >= 9;
-      final isUnconfirmed = i == 11;
+    for (var i = 1; i <= 19; i++) {
       String phys = 'available';
       String alloc = 'unassigned';
       double? conf = 0.97;
@@ -498,14 +489,11 @@ class SentryFixtures {
       } else if (i == 6) {
         phys = 'unknown';
         conf = null;
-      } else if (i == 2 || i == 8) {
+      } else if (i == 1 || i == 2 || i == 3 || i == 5) {
         phys = 'occupied';
         alloc = 'assigned';
-        assignId = '50000000-0000-4000-8000-00000000020$i';
-        visitId = '60000000-0000-4000-8000-00000000020$i';
-      } else if (isUnconfirmed) {
-        phys = 'unknown';
-        conf = null;
+        assignId = '50000000-0000-4000-8000-0000000012${i.toString().padLeft(2, '0')}';
+        visitId = '60000000-0000-4000-8000-0000000012${i.toString().padLeft(2, '0')}';
       }
 
       spaces.add(
@@ -514,14 +502,10 @@ class SentryFixtures {
           spaceCode: 'B1-R$i',
           lotCode: 'B1',
           slotLabel: 'R$i',
-          category: isUnconfirmed
-              ? SpaceSlotCategory.unconfirmedFarEnd
-              : SpaceSlotCategory.formal,
-          isFarEnd: isFarEnd,
           physicalStatus: phys,
           allocationStatus: alloc,
           confidence: conf,
-          producerId: 'occupancy-lot-b1-01',
+          producerId: 'occupancy-area-b1-01',
           assignmentId: assignId,
           visitId: visitId,
           assignedVehicleCode: veh,
@@ -531,7 +515,7 @@ class SentryFixtures {
       );
     }
 
-    for (var i = 1; i <= 7; i++) {
+    for (var i = 1; i <= 10; i++) {
       final occupied = i == 2 || i == 5;
       spaces.add(
         makeSpace(
@@ -539,34 +523,191 @@ class SentryFixtures {
           spaceCode: 'B1-M$i',
           lotCode: 'B1',
           slotLabel: 'M$i',
+          compatibility: 'motorcycle_only',
           physicalStatus: occupied ? 'occupied' : 'available',
           allocationStatus: occupied ? 'assigned' : 'unassigned',
-          producerId: 'occupancy-lot-b1-01',
-          assignmentId: occupied ? '50000000-0000-4000-8000-00000000030$i' : null,
-          visitId: occupied ? '60000000-0000-4000-8000-00000000030$i' : null,
+          producerId: 'occupancy-area-b1-01',
+          assignmentId: occupied ? '50000000-0000-4000-8000-0000000014${i.toString().padLeft(2, '0')}' : null,
+          visitId: occupied ? '60000000-0000-4000-8000-0000000014${i.toString().padLeft(2, '0')}' : null,
           distances: b1Dist,
         ),
       );
     }
 
     // -------------------------------------------------------------------------
-    // LOT B2 — GYM (32 Mapped: 10 Moto + 18 Car + 4 Aisle)
+    // LOT B2 — STEER Hub (27 formal car bays)
+    // L1–L11 (11 car), M1–M5 (5 parallel car), R1–R11 (11 car)
     // -------------------------------------------------------------------------
-    const b2Dist = {'STEERHUB': 22, 'FITNESS CENTER': 18, 'CEAFA': 85, 'CET': 95};
+    const b2Dist = {'STEERHUB': 18, 'CET': 45, 'CEAFA': 75, 'GYM': 30};
+    for (var i = 1; i <= 11; i++) {
+      final isOcc = i != 3 && i <= 8;
+      spaces.add(
+        makeSpace(
+          uuidNum: 220 + i,
+          spaceCode: 'B2-L$i',
+          lotCode: 'B2',
+          slotLabel: 'L$i',
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b2-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000022${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000022${i.toString().padLeft(2, '0')}' : null,
+          distances: b2Dist,
+        ),
+      );
+    }
+
+    for (var i = 1; i <= 5; i++) {
+      final isOcc = i == 2 || i == 4;
+      spaces.add(
+        makeSpace(
+          uuidNum: 260 + i,
+          spaceCode: 'B2-M$i',
+          lotCode: 'B2',
+          slotLabel: 'M$i',
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b2-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000026${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000026${i.toString().padLeft(2, '0')}' : null,
+          distances: b2Dist,
+        ),
+      );
+    }
+
+    for (var i = 1; i <= 11; i++) {
+      final isOcc = i <= 6;
+      spaces.add(
+        makeSpace(
+          uuidNum: 240 + i,
+          spaceCode: 'B2-R$i',
+          lotCode: 'B2',
+          slotLabel: 'R$i',
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b2-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000024${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000024${i.toString().padLeft(2, '0')}' : null,
+          distances: b2Dist,
+        ),
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // LOT B3 — Sparta Gym (23 formal car bays)
+    // L1–L10 (10 car; L10 = PWD), M1–M4 (4 parallel car), R1–R9 (9 car)
+    // -------------------------------------------------------------------------
+    const b3Dist = {'GYM': 16, 'CEAFA': 26, 'CICS': 32, 'RGR': 55};
     for (var i = 1; i <= 10; i++) {
-      final label = i == 10 ? 'MB10' : '$i';
+      final isPwd = i == 10;
+      final isOcc = i <= 5;
+      spaces.add(
+        makeSpace(
+          uuidNum: 300 + i,
+          spaceCode: 'B3-L$i',
+          lotCode: 'B3',
+          slotLabel: 'L$i',
+          isAccessiblePwd: isPwd,
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b3-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000030${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000030${i.toString().padLeft(2, '0')}' : null,
+          distances: b3Dist,
+        ),
+      );
+    }
+
+    for (var i = 1; i <= 4; i++) {
+      final isOcc = i == 1 || i == 3;
+      spaces.add(
+        makeSpace(
+          uuidNum: 360 + i,
+          spaceCode: 'B3-M$i',
+          lotCode: 'B3',
+          slotLabel: 'M$i',
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b3-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000036${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000036${i.toString().padLeft(2, '0')}' : null,
+          distances: b3Dist,
+        ),
+      );
+    }
+
+    for (var i = 1; i <= 9; i++) {
+      final isOcc = i == 2 || i == 3 || i == 6 || i == 7;
+      spaces.add(
+        makeSpace(
+          uuidNum: 320 + i,
+          spaceCode: 'B3-R$i',
+          lotCode: 'B3',
+          slotLabel: 'R$i',
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b3-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000032${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000032${i.toString().padLeft(2, '0')}' : null,
+          distances: b3Dist,
+        ),
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // LOT B4 — Albert Einstein Building (27 formal bays)
+    // M1–M9 (9 moto), L1–L8 (8 car), R1–R10 (10 car)
+    // -------------------------------------------------------------------------
+    const b4Dist = {'CEAFA': 18, 'ALBERT_EINSTEIN': 12, 'CICS': 35, 'GYM': 48};
+    for (var i = 1; i <= 8; i++) {
+      final isOcc = i <= 4;
+      spaces.add(
+        makeSpace(
+          uuidNum: 420 + i,
+          spaceCode: 'B4-L$i',
+          lotCode: 'B4',
+          slotLabel: 'L$i',
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b4-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000042${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000042${i.toString().padLeft(2, '0')}' : null,
+          distances: b4Dist,
+        ),
+      );
+    }
+
+    for (var i = 1; i <= 10; i++) {
+      final isOcc = i <= 6;
+      spaces.add(
+        makeSpace(
+          uuidNum: 440 + i,
+          spaceCode: 'B4-R$i',
+          lotCode: 'B4',
+          slotLabel: 'R$i',
+          physicalStatus: isOcc ? 'occupied' : 'available',
+          allocationStatus: isOcc ? 'assigned' : 'unassigned',
+          producerId: 'occupancy-area-b4-01',
+          assignmentId: isOcc ? '50000000-0000-4000-8000-0000000044${i.toString().padLeft(2, '0')}' : null,
+          visitId: isOcc ? '60000000-0000-4000-8000-0000000044${i.toString().padLeft(2, '0')}' : null,
+          distances: b4Dist,
+        ),
+      );
+    }
+
+    for (var i = 1; i <= 9; i++) {
       final isV002 = i == 2;
       final isOcc = isV002 || i == 5 || i == 7;
       spaces.add(
         makeSpace(
           uuidNum: 200 + i,
-          spaceCode: 'B2-MB$i',
-          lotCode: 'B2',
-          slotLabel: label,
+          spaceCode: 'B4-M$i',
+          lotCode: 'B4',
+          slotLabel: 'M$i',
           compatibility: 'motorcycle_only',
           physicalStatus: isOcc ? 'occupied' : 'available',
           allocationStatus: isOcc ? 'assigned' : 'unassigned',
-          producerId: 'occupancy-lot-b2-01',
+          producerId: 'occupancy-area-b4-01',
           assignmentId: isV002
               ? '50000000-0000-4000-8000-000000000002'
               : (isOcc ? '50000000-0000-4000-8000-00000000040$i' : null),
@@ -575,131 +716,10 @@ class SentryFixtures {
               : (isOcc ? '60000000-0000-4000-8000-00000000040$i' : null),
           assignedVehicleCode: isV002 ? 'V002' : null,
           assignedUserCode: isV002 ? 'U002' : null,
-          distances: b2Dist,
+          distances: b4Dist,
         ),
       );
     }
-
-    for (var i = 1; i <= 8; i++) {
-      final isOcc = i == 3 || i == 6;
-      spaces.add(
-        makeSpace(
-          uuidNum: 220 + i,
-          spaceCode: 'B2-L$i',
-          lotCode: 'B2',
-          slotLabel: 'L$i',
-          isPartlyOutOfView: i == 8,
-          physicalStatus: isOcc ? 'occupied' : 'available',
-          allocationStatus: isOcc ? 'assigned' : 'unassigned',
-          producerId: 'occupancy-lot-b2-01',
-          distances: b2Dist,
-        ),
-      );
-    }
-
-    for (var i = 1; i <= 10; i++) {
-      final isOcc = i == 2 || i == 4 || i == 9;
-      spaces.add(
-        makeSpace(
-          uuidNum: 240 + i,
-          spaceCode: 'B2-R$i',
-          lotCode: 'B2',
-          slotLabel: 'R$i',
-          isPartlyOutOfView: i == 10,
-          physicalStatus: isOcc ? 'occupied' : 'available',
-          allocationStatus: isOcc ? 'assigned' : 'unassigned',
-          producerId: 'occupancy-lot-b2-01',
-          distances: b2Dist,
-        ),
-      );
-    }
-
-    for (var i = 1; i <= 4; i++) {
-      spaces.add(
-        makeSpace(
-          uuidNum: 260 + i,
-          spaceCode: 'B2-A$i',
-          lotCode: 'B2',
-          slotLabel: 'A$i',
-          category: SpaceSlotCategory.informalAisle,
-          physicalStatus: (i == 1 || i == 4) ? 'occupied' : 'available',
-          allocationStatus: 'unassigned',
-          producerId: 'occupancy-lot-b2-01',
-          distances: b2Dist,
-        ),
-      );
-    }
-
-    // -------------------------------------------------------------------------
-    // LOT B3 — CEAFA 1 (Tapat ng Gym) (20 Formal + 3 Informal = 23)
-    // -------------------------------------------------------------------------
-    const b3Dist = {'CEAFA': 26, 'CICS': 32, 'RGR': 55, 'REGISTRAR': 68};
-    for (var i = 1; i <= 9; i++) {
-      final isOcc = i == 2 || i == 5;
-      spaces.add(
-        makeSpace(
-          uuidNum: 300 + i,
-          spaceCode: 'B3-L$i',
-          lotCode: 'B3',
-          slotLabel: 'L$i',
-          physicalStatus: isOcc ? 'occupied' : 'available',
-          allocationStatus: isOcc ? 'assigned' : 'unassigned',
-          producerId: 'occupancy-lot-b3-01',
-          distances: b3Dist,
-        ),
-      );
-    }
-
-    for (var i = 1; i <= 10; i++) {
-      final isOcc = i == 3 || i == 7;
-      spaces.add(
-        makeSpace(
-          uuidNum: 320 + i,
-          spaceCode: 'B3-R$i',
-          lotCode: 'B3',
-          slotLabel: 'R$i',
-          isAccessiblePwd: i == 10, // Surveyed PWD / Accessible bay!
-          physicalStatus: isOcc ? 'occupied' : 'available',
-          allocationStatus: isOcc ? 'assigned' : 'unassigned',
-          producerId: 'occupancy-lot-b3-01',
-          distances: b3Dist,
-        ),
-      );
-    }
-
-    spaces.add(
-      makeSpace(
-        uuidNum: 341,
-        spaceCode: 'B3-C1',
-        lotCode: 'B3',
-        slotLabel: 'C1',
-        category: SpaceSlotCategory.formalCenterPainted,
-        physicalStatus: 'available',
-        allocationStatus: 'unassigned',
-        producerId: 'occupancy-lot-b3-01',
-        distances: b3Dist,
-      ),
-    );
-
-    for (var i = 1; i <= 3; i++) {
-      spaces.add(
-        makeSpace(
-          uuidNum: 350 + i,
-          spaceCode: 'B3-A$i',
-          lotCode: 'B3',
-          slotLabel: 'A$i',
-          category: SpaceSlotCategory.informalAisle,
-          physicalStatus: i == 1 ? 'occupied' : 'available',
-          allocationStatus: 'unassigned',
-          producerId: 'occupancy-lot-b3-01',
-          distances: b3Dist,
-        ),
-      );
-    }
-
-    // -------------------------------------------------------------------------
-    // LOT B4 — CEAFA 2 (Camera-sensed; Schematic Pending until backend supplies)
-    // -------------------------------------------------------------------------
 
     // -------------------------------------------------------------------------
     // LOT B5 — Overflow Lot (8 dynamic overflow bays)

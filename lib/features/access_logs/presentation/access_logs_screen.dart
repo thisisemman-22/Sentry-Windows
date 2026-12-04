@@ -104,7 +104,7 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
       side: BorderSide(
         color: selected ? SentryColors.crimson : unselectedBorder,
       ),
-      shape: const StadiumBorder(),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
   }
 
@@ -113,8 +113,12 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
     final sysState = ref.watch(sentryScenarioProvider);
 
     final filteredVisits = sysState.visits.where((v) {
-      if (_visitStatusFilter == 'active' && !v.isActive) return false;
-      if (_visitStatusFilter == 'closed' && v.isActive) return false;
+      if (_visitStatusFilter == 'active' && !v.isActive) {
+        return false;
+      }
+      if (_visitStatusFilter == 'closed' && v.isActive) {
+        return false;
+      }
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toUpperCase();
         final vf = SentryFixtures.findVehicleByCode(v.vehicleCode);
@@ -134,28 +138,28 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
     }).toList();
 
     return SentryCard(
-      padding: const EdgeInsets.all(26),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 14,
-            runSpacing: 12,
-            children: [
-              SizedBox(
-                width: 340,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 740;
+              final searchBox = SizedBox(
+                width: wide ? 340 : double.infinity,
                 child: TextField(
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search_rounded, size: 19),
                     hintText: 'Search by driver, plate or vehicle code…',
+                    isDense: true,
                   ),
                   onChanged: (v) => setState(() => _searchQuery = v),
                 ),
-              ),
-              Wrap(
+              );
+              final chips = Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   _buildFilterChip(
                     context: context,
@@ -179,8 +183,31 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                         setState(() => _visitStatusFilter = 'closed'),
                   ),
                 ],
-              ),
-            ],
+              );
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchBox,
+                    const SizedBox(height: 12),
+                    Align(alignment: Alignment.centerRight, child: chips),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  searchBox,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: chips,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 18),
           if (filteredVisits.isEmpty)
@@ -214,6 +241,7 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                   leading: PlateBadge(
                     plateText: vf?.plateDisplay(sysState.rosterMode),
                     rfidUid: vf?.rfidUid,
+                    fixedWidth: 130,
                   ),
                   title: pf?.displayName(sysState.rosterMode) ?? visit.userCode,
                   subtitle:
@@ -267,6 +295,40 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
     );
   }
 
+  static String _plainGateName(AttemptDto att) =>
+      att.direction == 'exit' || att.laneId.endsWith('-out')
+          ? 'Exit Gate'
+          : 'Entry Gate';
+
+  static String _plainAttemptSummary(AttemptDto att) {
+    final msg = att.latestDecision?.reasonMessage ?? '';
+    final hasJargon = msg.contains('3-way') ||
+        msg.contains('ArcFace') ||
+        msg.contains('OCR') ||
+        msg.contains('cosine') ||
+        msg.contains('T13:');
+    if (!hasJargon && msg.trim().isNotEmpty) {
+      return msg;
+    }
+    final gate = _plainGateName(att);
+    if (att.passageConfirmed || att.state == 'completed') {
+      return '$gate · Verified crossing';
+    }
+    if (att.canConfirmPassage()) {
+      return '$gate · Ready (${att.spaceCode ?? 'bay held'})';
+    }
+    if (att.state == 'guard_review_required') {
+      return '$gate · Needs guard review';
+    }
+    if (att.state == 'authorization_denied') {
+      return '$gate · Access denied';
+    }
+    if (att.state == 'expired') {
+      return '$gate · Hold expired';
+    }
+    return '$gate · ${att.state.replaceAll('_', ' ')}';
+  }
+
   Widget _buildAttemptHistoryTab(BuildContext context) {
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
@@ -311,10 +373,11 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                   plateText: att.plateText,
                   rfidUid: att.rfidUid,
                   isCompact: true,
+                  fixedWidth: 130,
                 ),
-                title: att.latestDecision?.reasonMessage ?? att.state,
+                title: _plainAttemptSummary(att),
                 subtitle:
-                    '${pf?.displayName(sysState.rosterMode) ?? att.userCode ?? 'Unregistered'} · ${ManilaTime.formatTimeOnly(att.startedAtUtc)}',
+                    '${pf?.displayName(sysState.rosterMode) ?? att.userCode ?? 'Unregistered'} · ${_plainGateName(att)} · ${ManilaTime.formatTimeOnly(att.startedAtUtc)}',
                 badges: [
                   StatusPill.fromDecisionOutcome(outcome),
                 ],
@@ -322,23 +385,36 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                   context,
                   frosted: true,
                   title: 'Gate attempt details',
-                  subtitle: att.laneId,
+                  subtitle: _plainGateName(att),
                   builder: (ctx) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      KeyValueRow(label: 'State', value: att.state, mono: true),
                       KeyValueRow(
-                          label: 'User',
-                          value: att.userCode ?? 'Unregistered',
-                          mono: true),
+                        label: 'Status',
+                        value: att.state.replaceAll('_', ' '),
+                      ),
                       KeyValueRow(
-                          label: 'Vehicle',
-                          value: att.vehicleCode ?? 'Unknown',
-                          mono: true),
+                        label: 'Gate',
+                        value: _plainGateName(att),
+                      ),
                       KeyValueRow(
-                          label: 'Correlation ID',
-                          value: att.correlationId,
-                          mono: true),
+                        label: 'Driver',
+                        value: pf?.displayName(sysState.rosterMode) ??
+                            att.userCode ??
+                            'Unregistered',
+                      ),
+                      KeyValueRow(
+                        label: 'Vehicle',
+                        value: att.plateText ??
+                            att.rfidUid ??
+                            att.vehicleCode ??
+                            'Unknown',
+                        mono: true,
+                      ),
+                      KeyValueRow(
+                        label: 'Time',
+                        value: ManilaTime.formatDateTime(att.startedAtUtc),
+                      ),
                     ],
                   ),
                 ),
@@ -566,7 +642,7 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Vehicle ${a.vehicleCode} · ${a.latestDecision?.reasonMessage ?? a.state}',
+                          'Vehicle ${a.vehicleCode ?? '—'} · ${_plainAttemptSummary(a)}',
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                       ),

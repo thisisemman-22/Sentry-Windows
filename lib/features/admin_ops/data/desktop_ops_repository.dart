@@ -29,9 +29,12 @@ abstract class DesktopOpsRepository {
   });
 
   Future<ApiEnvelope<List<ParkingRuleDto>>> fetchParkingRules();
+  Future<ApiEnvelope<({int version, List<ParkingRuleDto> rules})>>
+      fetchParkingRulesVersioned();
   Future<ApiEnvelope<ParkingRuleDto>> updateParkingRule({
     required String ruleKey,
     required String valueText,
+    int version = 1,
   });
 
   Future<ApiEnvelope<List<GuestVisitRequestDto>>> fetchGuestVisitRequests();
@@ -93,7 +96,9 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
       '/api/v1/admin/system/dead-letters',
       parser: (json) {
         final raw = json is Map ? json['dead_letters'] : json;
-        if (raw is! List) return const <DeadLetterItemDto>[];
+        if (raw is! List) {
+          return const <DeadLetterItemDto>[];
+        }
         return raw
             .whereType<Map<String, dynamic>>()
             .map(DeadLetterItemDto.fromJson)
@@ -161,14 +166,14 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
       parser: (json) {
         final m = json as Map<String, dynamic>;
         return GeneralPasswordConfigDto(
-          maskedValue: (m['masked'] ?? m['masked_value'])?.toString() ??
-              '••••••••••••',
+          maskedValue:
+              (m['masked'] ?? m['masked_value'])?.toString() ?? '••••••••••••',
           defaultExpiryHours: (m['expires_after_hours'] as num?)?.toInt() ??
               (m['default_expiry_hours'] as num?)?.toInt() ??
               24,
-          updatedAtUtc: DateTime.tryParse(m['updated_at']?.toString() ?? '')
-                  ?.toUtc() ??
-              DateTime.now().toUtc(),
+          updatedAtUtc:
+              DateTime.tryParse(m['updated_at']?.toString() ?? '')?.toUtc() ??
+                  DateTime.now().toUtc(),
           updatedByUserCode:
               (m['updated_by_user_id'] ?? m['updated_by_user_code'])
                       ?.toString() ??
@@ -200,14 +205,14 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
       parser: (json) {
         final m = json as Map<String, dynamic>;
         return GeneralPasswordConfigDto(
-          maskedValue: (m['masked'] ?? m['masked_value'])?.toString() ??
-              '••••••••••••',
+          maskedValue:
+              (m['masked'] ?? m['masked_value'])?.toString() ?? '••••••••••••',
           defaultExpiryHours: (m['expires_after_hours'] as num?)?.toInt() ??
               (m['default_expiry_hours'] as num?)?.toInt() ??
               24,
-          updatedAtUtc: DateTime.tryParse(m['updated_at']?.toString() ?? '')
-                  ?.toUtc() ??
-              DateTime.now().toUtc(),
+          updatedAtUtc:
+              DateTime.tryParse(m['updated_at']?.toString() ?? '')?.toUtc() ??
+                  DateTime.now().toUtc(),
           updatedByUserCode:
               (m['updated_by_user_id'] ?? m['updated_by_user_code'])
                       ?.toString() ??
@@ -241,42 +246,64 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
   }
 
   @override
-  Future<ApiEnvelope<List<ParkingRuleDto>>> fetchParkingRules() {
-    return apiClient.get<List<ParkingRuleDto>>(
+  Future<ApiEnvelope<({int version, List<ParkingRuleDto> rules})>>
+      fetchParkingRulesVersioned() {
+    return apiClient.get<({int version, List<ParkingRuleDto> rules})>(
       '/api/v1/admin/parking/rules',
       parser: (json) {
         if (json is List) {
-          return json
-              .whereType<Map<String, dynamic>>()
-              .map(ParkingRuleDto.fromJson)
-              .toList();
+          return (
+            version: 1,
+            rules: json
+                .whereType<Map<String, dynamic>>()
+                .map(ParkingRuleDto.fromJson)
+                .toList(),
+          );
         }
         final m = json as Map<String, dynamic>;
+        final version = (m['version'] as num?)?.toInt() ?? 1;
         final list = (m['items'] ?? m['rules_list']) as List<dynamic>?;
         if (list != null) {
-          return list
-              .whereType<Map<String, dynamic>>()
-              .map(ParkingRuleDto.fromJson)
-              .toList();
+          return (
+            version: version,
+            rules: list
+                .whereType<Map<String, dynamic>>()
+                .map(ParkingRuleDto.fromJson)
+                .toList(),
+          );
         }
         final rulesMap = m['rules'];
         if (rulesMap is Map) {
           final now = DateTime.now().toUtc();
-          return rulesMap.entries
-              .map(
-                (e) => ParkingRuleDto(
-                  ruleKey: e.key.toString(),
-                  title: e.key.toString(),
-                  description: 'Contract 1.1.0 parking rule',
-                  valueText: e.value.toString(),
-                  updatedAtUtc: now,
-                  updatedByUserCode: 'ADMIN',
-                ),
-              )
-              .toList();
+          return (
+            version: version,
+            rules: rulesMap.entries
+                .map(
+                  (e) => ParkingRuleDto(
+                    ruleKey: e.key.toString(),
+                    title: e.key.toString(),
+                    description: 'Contract 1.1.0 parking rule',
+                    valueText: e.value.toString(),
+                    updatedAtUtc: now,
+                    updatedByUserCode: 'ADMIN',
+                  ),
+                )
+                .toList(),
+          );
         }
-        return const <ParkingRuleDto>[];
+        return (version: version, rules: const <ParkingRuleDto>[]);
       },
+    );
+  }
+
+  @override
+  Future<ApiEnvelope<List<ParkingRuleDto>>> fetchParkingRules() async {
+    final res = await fetchParkingRulesVersioned();
+    return ApiEnvelope<List<ParkingRuleDto>>(
+      ok: res.ok,
+      data: res.data?.rules,
+      error: res.error,
+      meta: res.meta,
     );
   }
 
@@ -360,12 +387,19 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
         return GuestPassLookupDto.fromJson({
           ...m,
           'pass_code': passCode,
+          'vehicle_type': m['vehicle'] is Map
+              ? m['vehicle']['vehicle_type']
+              : m['vehicle_type'],
           'visit_request_id': m['visit_id'] ?? m['visit_request_id'] ?? '',
           'guest_full_name': m['guest_name'] ?? m['guest_full_name'] ?? '',
           'window_start': m['valid_from'] ?? m['window_start'],
           'window_end': m['valid_until'] ?? m['window_end'],
           'host_name': m['host'] ?? m['host_name'] ?? '',
-          'plate_number': m['plate'] ?? m['plate_number'] ?? '',
+          'plate_number':
+              (m['vehicle'] is Map ? m['vehicle']['plate'] : null) ??
+                  m['plate'] ??
+                  m['plate_number'] ??
+                  '',
         });
       },
     );
@@ -389,7 +423,10 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
           passCode: passCode,
           verified: true,
           guestFullName: (m['guest_name'] ?? m['guest_full_name'])?.toString(),
-          plateNumber: (m['plate'] ?? m['plate_number'])?.toString(),
+          plateNumber: ((m['vehicle'] is Map ? m['vehicle']['plate'] : null) ??
+                  m['plate'] ??
+                  m['plate_number'])
+              ?.toString(),
           hostName: (m['host'] ?? m['host_name'])?.toString(),
           message: m['message']?.toString() ??
               'Confirmed $passCode (${m['guest_name'] ?? 'Guest'}) at $laneId.',
@@ -427,7 +464,10 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
           passCode: passCode,
           verified: false,
           guestFullName: (m['guest_name'] ?? m['guest_full_name'])?.toString(),
-          plateNumber: (m['plate'] ?? m['plate_number'])?.toString(),
+          plateNumber: ((m['vehicle'] is Map ? m['vehicle']['plate'] : null) ??
+                  m['plate'] ??
+                  m['plate_number'])
+              ?.toString(),
           hostName: (m['host'] ?? m['host_name'])?.toString(),
           message: m['message']?.toString() ??
               'Mismatch reported for $passCode: ${reason.trim()}',
@@ -454,8 +494,7 @@ class RealDesktopOpsRepository implements DesktopOpsRepository {
         return ManualGuestEntryDto(
           entryId: (m['visit_id'] ?? m['entry_id'] ?? entry.entryId).toString(),
           entryCategory: entry.entryCategory,
-          guestFullName:
-              (m['guest_name'] ?? entry.guestFullName).toString(),
+          guestFullName: (m['guest_name'] ?? entry.guestFullName).toString(),
           passCode: entry.passCode,
           plateOrDescription:
               (m['plate'] ?? entry.plateOrDescription)?.toString(),
@@ -711,14 +750,12 @@ class MockDesktopOpsData {
         purpose: 'Network Rack Audit',
         visitDateUtc: todayStart,
         windowStartUtc: now.subtract(const Duration(hours: 6)),
-        windowEndUtc:
-            now.subtract(const Duration(hours: 2, minutes: 15)),
+        windowEndUtc: now.subtract(const Duration(hours: 2, minutes: 15)),
         vehicleType: 'car',
         plateNumber: 'NQZ 314',
         status: 'approved',
         isCurrentlyInside: true,
-        checkedInAtUtc:
-            now.subtract(const Duration(hours: 5, minutes: 50)),
+        checkedInAtUtc: now.subtract(const Duration(hours: 5, minutes: 50)),
       ),
     ];
   }

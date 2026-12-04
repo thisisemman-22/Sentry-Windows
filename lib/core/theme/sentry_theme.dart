@@ -143,48 +143,48 @@ class SentryTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: p.line, width: 1),
         ),
       ),
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 450),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        textStyle: s(13, FontWeight.w500, isDark ? p.bg : Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        textStyle: s(12.5, FontWeight.w500, isDark ? p.bg : Colors.white,
             height: 1.35),
         decoration: BoxDecoration(
           color: isDark ? Colors.white : SentryColors.lightText,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? const Color(0xFF151519) : const Color(0xFFF8FAFC),
+        fillColor: isDark ? p.subtle : p.bg,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        hintStyle: s(14, FontWeight.w400, p.muted),
-        labelStyle: s(13.5, FontWeight.w600, p.slate),
-        floatingLabelStyle: s(13.5, FontWeight.w700, p.crimson),
+            const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+        hintStyle: s(13.5, FontWeight.w400, p.muted),
+        labelStyle: s(13, FontWeight.w600, p.slate),
+        floatingLabelStyle: s(13, FontWeight.w700, p.crimson),
         helperStyle: s(12, FontWeight.w400, p.muted),
-        errorStyle: s(12.5, FontWeight.w600, p.errText),
+        errorStyle: s(12, FontWeight.w600, p.errText),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: p.line, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: p.line, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: p.crimson, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: p.err, width: 1),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: p.err, width: 1.5),
         ),
       ),
@@ -192,10 +192,10 @@ class SentryTheme {
         style: FilledButton.styleFrom(
           backgroundColor: SentryColors.crimson,
           foregroundColor: Colors.white,
-          minimumSize: const Size(40, 42),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          minimumSize: const Size(40, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: s(13.5, FontWeight.w700, Colors.white, height: 1.1),
         ),
       ),
@@ -204,49 +204,50 @@ class SentryTheme {
           backgroundColor: SentryColors.crimson,
           foregroundColor: Colors.white,
           elevation: 0,
-          minimumSize: const Size(40, 42),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          minimumSize: const Size(40, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: s(13.5, FontWeight.w700, Colors.white, height: 1.1),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: p.text,
-          minimumSize: const Size(38, 40),
+          backgroundColor: p.card,
+          minimumSize: const Size(38, 38),
           side: BorderSide(color: p.line, width: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: s(13.5, FontWeight.w600, p.text, height: 1.1),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: p.crimsonHover,
-          minimumSize: const Size(40, 38),
+          minimumSize: const Size(40, 36),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: s(13.5, FontWeight.w600, p.crimsonHover, height: 1.1),
         ),
       ),
       dataTableTheme: DataTableThemeData(
         headingRowColor:
-            WidgetStatePropertyAll(p.subtle.withValues(alpha: 0.7)),
-        headingRowHeight: 44,
+            WidgetStatePropertyAll(p.subtle.withValues(alpha: 0.75)),
+        headingRowHeight: 42,
         dataRowMinHeight: 48,
         dataRowMaxHeight: 56,
         horizontalMargin: 18,
-        columnSpacing: 28,
-        dividerThickness: 0.6,
+        columnSpacing: 26,
+        dividerThickness: 0.8,
         headingTextStyle: eyebrow(color: p.muted),
         dataTextStyle: s(13.5, FontWeight.w500, p.text),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
-          minimumSize: const Size(44, 44),
+          minimumSize: const Size(40, 40),
           foregroundColor: p.slate,
         ),
       ),
@@ -257,48 +258,45 @@ class SentryTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor:
-            isDark ? const Color(0xFF18181C) : const Color(0xFFF1F5F9),
+        backgroundColor: p.subtle,
         selectedColor: SentryColors.crimson,
         checkmarkColor: Colors.white,
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return const BorderSide(color: SentryColors.crimson);
           }
-          return BorderSide(
-            color: isDark ? const Color(0xFF24242A) : const Color(0xFFE2E8F0),
-          );
+          return BorderSide(color: p.line);
         }),
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelStyle: TextStyle(
           fontFamily: sansFontFamily,
-          fontSize: 13,
+          fontSize: 12.5,
           fontWeight: FontWeight.w600,
           height: 1.1,
           color: WidgetStateColor.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
               return Colors.white;
             }
-            return isDark ? Colors.white : const Color(0xFF0F172A);
+            return p.text;
           }),
         ),
-        secondaryLabelStyle: s(13, FontWeight.w600, Colors.white, height: 1.1),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        secondaryLabelStyle: s(12.5, FontWeight.w600, Colors.white, height: 1.1),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: isDark ? p.subtle : SentryColors.lightText,
-        contentTextStyle: s(14, FontWeight.w500, Colors.white),
+        contentTextStyle: s(13.5, FontWeight.w500, Colors.white),
         shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         width: 520,
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: p.card,
         shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        titleTextStyle: d(22, FontWeight.w800, p.text),
-        contentTextStyle: s(14.5, FontWeight.w400, p.slate),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        titleTextStyle: d(20, FontWeight.w800, p.text),
+        contentTextStyle: s(14, FontWeight.w400, p.slate),
       ),
       scrollbarTheme: ScrollbarThemeData(
         thumbVisibility: const WidgetStatePropertyAll(false),
