@@ -99,7 +99,8 @@ void main() {
       await tester.tap(find.byTooltip('Close (Esc)'));
       await settle(tester);
       expect(find.text('Campus overview'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('directory_B5')));
+      expect(find.byKey(const Key('directory_B5')), findsNothing);
+      await tester.tap(find.byKey(const Key('tactical_lot_B5')));
       await settle(tester);
       expect(find.textContaining('south of CEAFA'), findsOneWidget);
       expect(tester.takeException(), isNull);

@@ -80,7 +80,14 @@ void main() {
         findsOneWidget);
     await tester.tap(find.byTooltip('Close (Esc)'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('directory_B5')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('directory_B5')), findsNothing);
+    expect(find.byKey(const Key('tactical_lot_B5')).hitTestable(), findsOneWidget);
+    final b1Avail = find.byKey(const Key('tactical_lot_availability_B1'));
+    expect(b1Avail, findsOneWidget);
+    expect(
+      find.descendant(of: b1Avail, matching: find.textContaining('free')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

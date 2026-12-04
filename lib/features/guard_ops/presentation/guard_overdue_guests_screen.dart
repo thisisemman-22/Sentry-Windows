@@ -57,15 +57,30 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
                     message:
                         'All checked-in guest vehicles are currently within their approved visit window.',
                   )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < overdue.length; i++) ...[
-                        if (i > 0) Divider(color: p.line, height: 18),
-                        _buildOverdueRow(context, overdue[i], nowUtc),
+                : Builder(builder: (context) {
+                    final plateWidth = PlateBadge.measureUniformWidth(
+                      context,
+                      overdue.map(
+                        (item) => (plateText: item.plateNumber, rfidUid: null),
+                      ),
+                      isCompact: true,
+                    );
+                    final fixedW = plateWidth > 0 ? plateWidth : null;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < overdue.length; i++) ...[
+                          if (i > 0) Divider(color: p.line, height: 18),
+                          _buildOverdueRow(
+                            context,
+                            overdue[i],
+                            nowUtc,
+                            plateWidth: fixedW,
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
+                    );
+                  }),
           ),
         ),
       ],
@@ -75,8 +90,9 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
   Widget _buildOverdueRow(
     BuildContext context,
     GuestVisitRequestDto item,
-    DateTime nowUtc,
-  ) {
+    DateTime nowUtc, {
+    double? plateWidth,
+  }) {
     final enteredUtc = item.checkedInAtUtc ?? item.windowStartUtc;
     final overdueBy = nowUtc.difference(item.windowEndUtc);
     final overdueLabel = 'Overdue ${ManilaTime.formatDuration(overdueBy)}';
@@ -86,6 +102,7 @@ class GuardOverdueGuestsScreen extends ConsumerWidget {
       leading: PlateBadge(
         plateText: item.plateNumber,
         isCompact: true,
+        fixedWidth: plateWidth,
       ),
       title: item.guestFullName,
       subtitle:

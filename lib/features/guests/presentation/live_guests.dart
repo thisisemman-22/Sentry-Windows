@@ -339,33 +339,50 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
                           ),
                         ),
                       ],
-                      for (var i = 0; i < d.visits.length; i++) ...[
-                        if (i > 0) Divider(color: p.line, height: 1),
-                        SentryRowTile(
-                          leading: PlateBadge(
-                            plateText: d.visits[i].plate,
-                            isCompact: true,
-                            fixedWidth: 130,
-                          ),
-                          title: d.visits[i].guestName,
-                          subtitle: [
-                            if (d.visits[i].visitDate != null)
-                              d.visits[i].visitDate!,
-                            if (d.visits[i].plate != null) d.visits[i].plate!,
-                          ].join(' · '),
-                          badges: [
-                            StatusPill(
-                              label: d.visits[i].status,
-                              tone: d.visits[i].status == 'approved'
-                                  ? PillTone.ok
-                                  : d.visits[i].status == 'rejected'
-                                      ? PillTone.err
-                                      : PillTone.warn,
+                      if (d.visits.isNotEmpty)
+                        Builder(builder: (context) {
+                          final plateWidth = PlateBadge.measureUniformWidth(
+                            context,
+                            d.visits.map(
+                              (v) => (plateText: v.plate, rfidUid: null),
                             ),
-                          ],
-                          onTap: () => visit(d.visits[i]),
-                        ),
-                      ],
+                            isCompact: true,
+                          );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < d.visits.length; i++) ...[
+                                if (i > 0) Divider(color: p.line, height: 1),
+                                SentryRowTile(
+                                  leading: PlateBadge(
+                                    plateText: d.visits[i].plate,
+                                    isCompact: true,
+                                    fixedWidth:
+                                        plateWidth > 0 ? plateWidth : null,
+                                  ),
+                                  title: d.visits[i].guestName,
+                                  subtitle: [
+                                    if (d.visits[i].visitDate != null)
+                                      d.visits[i].visitDate!,
+                                    if (d.visits[i].plate != null)
+                                      d.visits[i].plate!,
+                                  ].join(' · '),
+                                  badges: [
+                                    StatusPill(
+                                      label: d.visits[i].status,
+                                      tone: d.visits[i].status == 'approved'
+                                          ? PillTone.ok
+                                          : d.visits[i].status == 'rejected'
+                                              ? PillTone.err
+                                              : PillTone.warn,
+                                    ),
+                                  ],
+                                  onTap: () => visit(d.visits[i]),
+                                ),
+                              ],
+                            ],
+                          );
+                        }),
                     ],
                     const SizedBox(height: 12),
                     Row(

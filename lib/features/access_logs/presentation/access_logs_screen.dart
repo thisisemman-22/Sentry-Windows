@@ -231,65 +231,89 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
               ),
             )
           else
-            for (var i = 0; i < filteredVisits.length; i++) ...[
-              if (i > 0) Divider(color: p.line, height: 22),
-              Builder(builder: (context) {
-                final visit = filteredVisits[i];
-                final pf = SentryFixtures.findParticipantByCode(visit.userCode);
-                final vf = SentryFixtures.findVehicleByCode(visit.vehicleCode);
-                return SentryRowTile(
-                  leading: PlateBadge(
+            Builder(builder: (context) {
+              final plateWidth = PlateBadge.measureUniformWidth(
+                context,
+                filteredVisits.map((visit) {
+                  final vf = SentryFixtures.findVehicleByCode(visit.vehicleCode);
+                  return (
                     plateText: vf?.plateDisplay(sysState.rosterMode),
                     rfidUid: vf?.rfidUid,
-                    fixedWidth: 130,
-                  ),
-                  title: pf?.displayName(sysState.rosterMode) ?? visit.userCode,
-                  subtitle:
-                      'Bay ${visit.spaceCode ?? 'Unassigned'} · ${visit.isActive ? 'Entered ${ManilaTime.formatTimeOnly(visit.enteredAtUtc)}' : '${ManilaTime.formatTimeOnly(visit.enteredAtUtc)} – ${ManilaTime.formatTimeOnly(visit.exitedAtUtc)}'}',
-                  badges: [
-                    StatusPill(
-                      label: visit.isActive ? 'Inside campus' : 'Exited',
-                      tone: visit.isActive ? PillTone.ok : PillTone.neutral,
-                    ),
+                  );
+                }),
+                isCompact: false,
+              );
+              final fixedW = plateWidth > 0 ? plateWidth : null;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < filteredVisits.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 22),
+                    Builder(builder: (context) {
+                      final visit = filteredVisits[i];
+                      final pf =
+                          SentryFixtures.findParticipantByCode(visit.userCode);
+                      final vf =
+                          SentryFixtures.findVehicleByCode(visit.vehicleCode);
+                      return SentryRowTile(
+                        leading: PlateBadge(
+                          plateText: vf?.plateDisplay(sysState.rosterMode),
+                          rfidUid: vf?.rfidUid,
+                          fixedWidth: fixedW,
+                        ),
+                        title:
+                            pf?.displayName(sysState.rosterMode) ?? visit.userCode,
+                        subtitle:
+                            'Bay ${visit.spaceCode ?? 'Unassigned'} · ${visit.isActive ? 'Entered ${ManilaTime.formatTimeOnly(visit.enteredAtUtc)}' : '${ManilaTime.formatTimeOnly(visit.enteredAtUtc)} – ${ManilaTime.formatTimeOnly(visit.exitedAtUtc)}'}',
+                        badges: [
+                          StatusPill(
+                            label: visit.isActive ? 'Inside campus' : 'Exited',
+                            tone: visit.isActive ? PillTone.ok : PillTone.neutral,
+                          ),
+                        ],
+                        onTap: () => showDetailsSheet<void>(
+                          context,
+                          frosted: true,
+                          title: pf?.displayName(sysState.rosterMode) ??
+                              visit.userCode,
+                          subtitle:
+                              '${visit.visitCode} · Bay ${visit.spaceCode ?? 'N/A'}',
+                          builder: (ctx) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              KeyValueRow(
+                                  label: 'User code',
+                                  value: visit.userCode,
+                                  mono: true),
+                              KeyValueRow(
+                                  label: 'Vehicle code',
+                                  value: visit.vehicleCode,
+                                  mono: true),
+                              KeyValueRow(
+                                  label: 'Lot / Bay',
+                                  value:
+                                      '${visit.lotCode ?? '—'} · ${visit.spaceCode ?? '—'}',
+                                  mono: true),
+                              KeyValueRow(
+                                  label: 'Entered',
+                                  value: ManilaTime.formatDateTime(
+                                      visit.enteredAtUtc),
+                                  mono: true),
+                              if (!visit.isActive)
+                                KeyValueRow(
+                                    label: 'Exited',
+                                    value: ManilaTime.formatDateTime(
+                                        visit.exitedAtUtc),
+                                    mono: true),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
                   ],
-                  onTap: () => showDetailsSheet<void>(
-                    context,
-                    frosted: true,
-                    title:
-                        pf?.displayName(sysState.rosterMode) ?? visit.userCode,
-                    subtitle: '${visit.visitCode} · Bay ${visit.spaceCode ?? 'N/A'}',
-                    builder: (ctx) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        KeyValueRow(
-                            label: 'User code',
-                            value: visit.userCode,
-                            mono: true),
-                        KeyValueRow(
-                            label: 'Vehicle code',
-                            value: visit.vehicleCode,
-                            mono: true),
-                        KeyValueRow(
-                            label: 'Lot / Bay',
-                            value:
-                                '${visit.lotCode ?? '—'} · ${visit.spaceCode ?? '—'}',
-                            mono: true),
-                        KeyValueRow(
-                            label: 'Entered',
-                            value: ManilaTime.formatDateTime(visit.enteredAtUtc),
-                            mono: true),
-                        if (!visit.isActive)
-                          KeyValueRow(
-                              label: 'Exited',
-                              value:
-                                  ManilaTime.formatDateTime(visit.exitedAtUtc),
-                              mono: true),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ],
+                ],
+              );
+            }),
         ],
       ),
     );
@@ -362,65 +386,83 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
               ),
             )
           else
-            for (var i = 0; i < sysState.attemptHistory.length; i++) ...[
-            if (i > 0) Divider(color: p.line, height: 22),
             Builder(builder: (context) {
-              final att = sysState.attemptHistory[i];
-              final outcome = att.latestDecision?.outcome ?? 'pending';
-              final pf = SentryFixtures.findParticipantByCode(att.userCode);
-              return SentryRowTile(
-                leading: PlateBadge(
-                  plateText: att.plateText,
-                  rfidUid: att.rfidUid,
-                  isCompact: true,
-                  fixedWidth: 130,
-                ),
-                title: _plainAttemptSummary(att),
-                subtitle:
-                    '${pf?.displayName(sysState.rosterMode) ?? att.userCode ?? 'Unregistered'} · ${_plainGateName(att)} · ${ManilaTime.formatTimeOnly(att.startedAtUtc)}',
-                badges: [
-                  StatusPill.fromDecisionOutcome(outcome),
+              final plateWidth = PlateBadge.measureUniformWidth(
+                context,
+                sysState.attemptHistory.map((att) => (
+                      plateText: att.plateText,
+                      rfidUid: att.rfidUid,
+                    )),
+                isCompact: true,
+              );
+              final fixedW = plateWidth > 0 ? plateWidth : null;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < sysState.attemptHistory.length; i++) ...[
+                    if (i > 0) Divider(color: p.line, height: 22),
+                    Builder(builder: (context) {
+                      final att = sysState.attemptHistory[i];
+                      final outcome = att.latestDecision?.outcome ?? 'pending';
+                      final pf =
+                          SentryFixtures.findParticipantByCode(att.userCode);
+                      return SentryRowTile(
+                        leading: PlateBadge(
+                          plateText: att.plateText,
+                          rfidUid: att.rfidUid,
+                          isCompact: true,
+                          fixedWidth: fixedW,
+                        ),
+                        title: _plainAttemptSummary(att),
+                        subtitle:
+                            '${pf?.displayName(sysState.rosterMode) ?? att.userCode ?? 'Unregistered'} · ${_plainGateName(att)} · ${ManilaTime.formatTimeOnly(att.startedAtUtc)}',
+                        badges: [
+                          StatusPill.fromDecisionOutcome(outcome),
+                        ],
+                        onTap: () => showDetailsSheet<void>(
+                          context,
+                          frosted: true,
+                          title: 'Gate attempt details',
+                          subtitle: _plainGateName(att),
+                          builder: (ctx) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              KeyValueRow(
+                                label: 'Status',
+                                value: att.state.replaceAll('_', ' '),
+                              ),
+                              KeyValueRow(
+                                label: 'Gate',
+                                value: _plainGateName(att),
+                              ),
+                              KeyValueRow(
+                                label: 'Driver',
+                                value: pf?.displayName(sysState.rosterMode) ??
+                                    att.userCode ??
+                                    'Unregistered',
+                              ),
+                              KeyValueRow(
+                                label: 'Vehicle',
+                                value: att.plateText ??
+                                    att.rfidUid ??
+                                    att.vehicleCode ??
+                                    'Unknown',
+                                mono: true,
+                              ),
+                              KeyValueRow(
+                                label: 'Time',
+                                value:
+                                    ManilaTime.formatDateTime(att.startedAtUtc),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
                 ],
-                onTap: () => showDetailsSheet<void>(
-                  context,
-                  frosted: true,
-                  title: 'Gate attempt details',
-                  subtitle: _plainGateName(att),
-                  builder: (ctx) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      KeyValueRow(
-                        label: 'Status',
-                        value: att.state.replaceAll('_', ' '),
-                      ),
-                      KeyValueRow(
-                        label: 'Gate',
-                        value: _plainGateName(att),
-                      ),
-                      KeyValueRow(
-                        label: 'Driver',
-                        value: pf?.displayName(sysState.rosterMode) ??
-                            att.userCode ??
-                            'Unregistered',
-                      ),
-                      KeyValueRow(
-                        label: 'Vehicle',
-                        value: att.plateText ??
-                            att.rfidUid ??
-                            att.vehicleCode ??
-                            'Unknown',
-                        mono: true,
-                      ),
-                      KeyValueRow(
-                        label: 'Time',
-                        value: ManilaTime.formatDateTime(att.startedAtUtc),
-                      ),
-                    ],
-                  ),
-                ),
               );
             }),
-          ],
         ],
       ),
     );

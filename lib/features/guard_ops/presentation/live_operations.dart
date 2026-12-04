@@ -164,12 +164,27 @@ class LiveOperations extends ConsumerWidget {
                             message: 'Live updates appear automatically.',
                           );
                         }
+                        final plateWidth = PlateBadge.measureUniformWidth(
+                          context,
+                          items
+                              .map((row) => _extractPlate(section, row))
+                              .where((p) => p != null && p.trim().isNotEmpty)
+                              .map((p) => (plateText: p, rfidUid: null)),
+                          isCompact: true,
+                        );
+                        final fixedW = plateWidth > 0 ? plateWidth : null;
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             for (var i = 0; i < items.length; i++) ...[
                               if (i > 0) Divider(color: p.line, height: 1),
-                              _record(context, ref, section, items[i]),
+                              _record(
+                                context,
+                                ref,
+                                section,
+                                items[i],
+                                plateWidth: fixedW,
+                              ),
                             ],
                           ],
                         );
@@ -183,19 +198,24 @@ class LiveOperations extends ConsumerWidget {
     );
   }
 
-  Widget _record(
-    BuildContext context,
-    WidgetRef ref,
-    OperationsFeed section,
-    _Row row,
-  ) {
-    final summary = row['summary'];
-    final plateRaw = switch (section) {
+  String? _extractPlate(OperationsFeed section, _Row row) {
+    return switch (section) {
       OperationsFeed.history => row['plate']?.toString(),
       OperationsFeed.overdue =>
         row['vehicle'] is Map ? row['vehicle']['plate']?.toString() : null,
       _ => row['plate']?.toString(),
     };
+  }
+
+  Widget _record(
+    BuildContext context,
+    WidgetRef ref,
+    OperationsFeed section,
+    _Row row, {
+    double? plateWidth,
+  }) {
+    final summary = row['summary'];
+    final plateRaw = _extractPlate(section, row);
     final (name, detail, pillLabel, pillTone) = switch (section) {
       OperationsFeed.history => (
           row['plate'] ?? row['vehicle_type'] ?? 'Vehicle',
@@ -270,7 +290,11 @@ class LiveOperations extends ConsumerWidget {
     };
     return SentryRowTile(
       leading: plateRaw != null && plateRaw.trim().isNotEmpty
-          ? PlateBadge(plateText: plateRaw, isCompact: true, fixedWidth: 130)
+          ? PlateBadge(
+              plateText: plateRaw,
+              isCompact: true,
+              fixedWidth: plateWidth,
+            )
           : null,
       title: name?.toString() ?? 'Unknown',
       subtitle: detail?.toString().isNotEmpty == true ? detail.toString() : null,

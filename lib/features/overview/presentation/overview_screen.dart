@@ -102,18 +102,14 @@ class OverviewScreen extends ConsumerWidget {
       ],
     );
     final map = CampusTacticalMap(
+      lots: lots,
+      ready: parkingReady,
       onInspect: (code, anchor) =>
           inspect(_Lens.parking, lot: code, anchor: anchor),
       onOpenParkingMap: DesktopNavTab.parking.isVisibleFor(role)
           ? () => ref.read(selectedDesktopTabProvider.notifier).state =
               DesktopNavTab.parking
           : null,
-    );
-    final directory = _LotDirectory(
-      lots: lots,
-      ready: parkingReady,
-      onInspect: (code, anchor) =>
-          inspect(_Lens.parking, lot: code, anchor: anchor),
       onSummary: () => inspect(_Lens.parking),
     );
     final signals = [
@@ -198,9 +194,7 @@ class OverviewScreen extends ConsumerWidget {
               children: [
                 header,
                 const SizedBox(height: 18),
-                SizedBox(height: 356, child: map),
-                const SizedBox(height: 18),
-                directory,
+                SizedBox(height: 440, child: map),
                 const SizedBox(height: 16),
                 signalBar,
               ],
@@ -219,19 +213,7 @@ class OverviewScreen extends ConsumerWidget {
               children: [
                 header,
                 const SizedBox(height: 18),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(flex: 7, child: map),
-                      const SizedBox(width: 18),
-                      SizedBox(
-                        width: (b.maxWidth * .31).clamp(260.0, 394.0),
-                        child: directory,
-                      ),
-                    ],
-                  ),
-                ),
+                Expanded(child: map),
                 const SizedBox(height: 16),
                 signalBar,
               ],
@@ -329,120 +311,6 @@ class _SignalState extends State<_Signal> {
         ),
       ),
     );
-  }
-}
-
-class _LotDirectory extends StatelessWidget {
-  final List<LotSummaryDto> lots;
-  final bool ready;
-  final void Function(String lotCode, Offset? anchor) onInspect;
-  final VoidCallback onSummary;
-  const _LotDirectory({
-    required this.lots,
-    required this.ready,
-    required this.onInspect,
-    required this.onSummary,
-  });
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final formal = lots.where((l) => !l.isOverflow);
-    final total = formal.fold(0, (sum, l) => sum + l.totalSpaces);
-    final free = formal.fold(0, (sum, l) => sum + l.trulyAvailableSpaces);
-    final unknown = formal.fold(0, (n, l) => n + l.physicalUnknownOrStale);
-    Widget lotRow(LotSummaryDto l) => _DirectoryLotRow(
-          key: Key('directory_${l.lotCode}'),
-          lot: l,
-          ready: ready,
-          onInspect: onInspect,
-        );
-    Widget content(bool bounded) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(children: [
-                Expanded(
-                    child: Text('Parking availability',
-                        style: SentryTheme.display(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w700,
-                            color: p.text))),
-                IconButton(
-                    tooltip: 'View capacity breakdown',
-                    onPressed: onSummary,
-                    icon: const Icon(Icons.pie_chart_outline_rounded, size: 18))
-              ]),
-              Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(ready && total > 0 ? '$free' : '—',
-                        style: SentryTheme.display(
-                            fontSize: 44,
-                            fontWeight: FontWeight.w700,
-                            color: p.text,
-                            letterSpacing: -2)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: Text(
-                            ready && total > 0
-                                ? 'of $total mapped bays free'
-                                : (ready
-                                    ? 'No mapped bays'
-                                    : 'Awaiting parking lot telemetry'),
-                            style: TextStyle(color: p.slate))),
-                  ]),
-              if (ready && total > 0) ...[
-                const SizedBox(height: 8),
-                ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: SizedBox(
-                        height: 7,
-                        child: Row(children: [
-                          if (free > 0)
-                            Expanded(
-                                flex: free,
-                                child: const ColoredBox(
-                                    color: SentryColors.crimson,
-                                    child: SizedBox.expand())),
-                          if (total - free - unknown > 0)
-                            Expanded(
-                                flex: total - free - unknown,
-                                child: ColoredBox(
-                                    color: p.muted.withValues(alpha: 0.45),
-                                    child: const SizedBox.expand())),
-                          if (unknown > 0)
-                            Expanded(
-                                flex: unknown,
-                                child: ColoredBox(
-                                    color: p.line,
-                                    child: const SizedBox.expand())),
-                        ]))),
-                const SizedBox(height: 6),
-                Text(
-                    '${total - free - unknown} unavailable   ·   $unknown unknown',
-                    style: TextStyle(color: p.slate, fontSize: 12)),
-              ],
-              const SizedBox(height: 12),
-              const Divider(height: 1),
-              for (final l in lots) ...[
-                if (bounded)
-                  Expanded(child: lotRow(l))
-                else
-                  SizedBox(height: 52, child: lotRow(l))
-              ],
-            ]);
-    return Material(
-        color: p.card,
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: p.line)),
-        clipBehavior: Clip.antiAlias,
-        child: LayoutBuilder(builder: (context, b) {
-          return Padding(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
-              child: content(b.hasBoundedHeight));
-        }));
   }
 }
 
@@ -734,112 +602,6 @@ class _OverviewLotQuickMapState extends ConsumerState<_OverviewLotQuickMap> {
                 ),
         ),
       ],
-    );
-  }
-}
-
-class _DirectoryLotRow extends StatefulWidget {
-  final LotSummaryDto lot;
-  final bool ready;
-  final void Function(String lotCode, Offset? anchor) onInspect;
-
-  const _DirectoryLotRow({
-    super.key,
-    required this.lot,
-    required this.ready,
-    required this.onInspect,
-  });
-
-  @override
-  State<_DirectoryLotRow> createState() => _DirectoryLotRowState();
-}
-
-class _DirectoryLotRowState extends State<_DirectoryLotRow> {
-  bool _hover = false;
-
-  void _handleTap() {
-    final box = context.findRenderObject() as RenderBox?;
-    final anchor = box?.localToGlobal(box.size.centerLeft(Offset.zero));
-    widget.onInspect(widget.lot.lotCode, anchor);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    final l = widget.lot;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: _handleTap,
-          child: AnimatedContainer(
-            duration:
-                SentryMotion.of(context, const Duration(milliseconds: 140)),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(
-              color: _hover ? p.crimsonTint : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 32,
-                  child: Text(
-                    l.lotCode,
-                    style: SentryTheme.mono(
-                      fontSize: 13,
-                      color: _hover ? p.crimson : p.muted,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    planNames[l.lotCode] ?? l.lotName,
-                    style: TextStyle(
-                      color: p.text,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                Text(
-                  l.isOverflow
-                      ? 'Aggregate'
-                      : !widget.ready
-                          ? '—'
-                          : l.totalSpaces == 0
-                              ? 'Unmapped'
-                              : l.totalSpaces == l.physicalUnknownOrStale
-                                  ? 'Unknown'
-                                  : '${l.trulyAvailableSpaces} free',
-                  style: TextStyle(
-                    color: _hover ? p.crimsonHover : p.slate,
-                    fontSize: 13,
-                    fontWeight: _hover ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                AnimatedPadding(
-                  duration: SentryMotion.of(
-                      context, const Duration(milliseconds: 140)),
-                  padding: EdgeInsets.only(right: _hover ? 0 : 2),
-                  child: Icon(
-                    Icons.chevron_right,
-                    size: 16,
-                    color: _hover ? p.crimson : p.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
