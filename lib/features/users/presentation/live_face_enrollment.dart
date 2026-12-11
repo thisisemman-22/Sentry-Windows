@@ -5,6 +5,7 @@ import '../../../core/theme/sentry_colors.dart';
 import '../../../core/theme/sentry_theme.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
+import '../../face_registration/presentation/face_registration_screen.dart';
 
 final _matches = FutureProvider.autoDispose
     .family<List<AdminUserDto>, String>((ref, q) async {
@@ -216,6 +217,7 @@ class _EnrollmentRecord extends ConsumerStatefulWidget {
 class _EnrollmentRecordState extends ConsumerState<_EnrollmentRecord> {
   bool consent = false, busy = false;
   String? enrollment, feedback;
+  ({String enrollmentId, String? consentReference})? startedEnrollment;
   bool feedbackIsError = false;
   final template = TextEditingController(),
       version = TextEditingController(),
@@ -255,6 +257,10 @@ class _EnrollmentRecordState extends ConsumerState<_EnrollmentRecord> {
                 res.error?.message ?? 'Unable to start enrollment');
           }
           enrollment = res.data!.enrollmentId;
+          startedEnrollment = (
+            enrollmentId: res.data!.enrollmentId,
+            consentReference: res.data!.consentReference,
+          );
           break;
         case 'Cancel':
           final res = await repo.cancelFaceEnrollment(enrollment!);
@@ -430,6 +436,35 @@ class _EnrollmentRecordState extends ConsumerState<_EnrollmentRecord> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    OutlinedButton.icon(
+                      key: const Key('open_live_face_registration'),
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => FaceRegistrationScreen(
+                                    enrollmentId: session,
+                                    consentRef:
+                                        startedEnrollment?.enrollmentId ==
+                                                session
+                                            ? startedEnrollment
+                                                ?.consentReference
+                                            : null,
+                                    userCode: widget.user.displayCode ??
+                                        widget.user.universityId,
+                                  ),
+                                ),
+                              );
+                              if (!mounted) return;
+                              // Same refresh as _save(): drop the local session
+                              // and re-read status from the Backend.
+                              setState(() => enrollment = null);
+                              ref.invalidate(_status(widget.user.userId));
+                            },
+                      icon: const Icon(Icons.videocam_outlined, size: 17),
+                      label: const Text('Live camera registration'),
+                    ),
                     primaryOrOutline('Cancel', true),
                     primaryOrOutline(
                       'Complete',
