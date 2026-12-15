@@ -1,11 +1,13 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/widgets/ui/record_inspector.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../../shared/models/parking_models.dart';
+import '../models/alpr_settings.dart';
 
 /// Admin-only read-only `Settings` screen showing backend authentication,
 /// JWT key status, CORS, OpenAPI contract version, and DB connectivity.
@@ -182,7 +184,8 @@ class SettingsScreen extends ConsumerWidget {
                       : 'Database disconnected',
                   badges: [
                     StatusPill(
-                      label: settings.databaseConnected ? 'Connected' : 'Offline',
+                      label:
+                          settings.databaseConnected ? 'Connected' : 'Offline',
                       tone: settings.databaseConnected
                           ? PillTone.ok
                           : PillTone.err,
@@ -219,8 +222,307 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+        const SizedBox(height: 18),
+        _buildAlprHandoffCard(context),
+        const SizedBox(height: 18),
+        _buildOutsideEditorCard(),
       ],
     );
+  }
+
+  Widget _buildAlprHandoffCard(BuildContext context) {
+    const settings = AlprSettings();
+    return SentryCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: 'ALPR service settings',
+            subtitle:
+                'Proposed desktop handoff · local YAML · restart required',
+            trailing: OutlinedButton.icon(
+              key: const Key('settings_alpr_prepare_button'),
+              onPressed: () => _openAlprHandoffDialog(context),
+              icon: const Icon(Icons.tune_rounded, size: 17),
+              label: const Text('Prepare config'),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Callout(
+            tone: PillTone.warn,
+            icon: Icons.sync_problem_rounded,
+            title: 'Desktop edits are not delivered to the ALPR service',
+            message:
+                'The service reads local config.yaml at startup. Merge generated keys into that file and restart the service; backend config pull/push is not implemented.',
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _AlprValueChip(
+                label: 'Plate detection confidence',
+                value: settings.detectionConfidence.toStringAsFixed(2),
+                range: '0.00–1.00',
+              ),
+              _AlprValueChip(
+                label: 'OCR confidence',
+                value: settings.ocrConfidence.toStringAsFixed(2),
+                range: '0.00–1.00',
+              ),
+              _AlprValueChip(
+                label: 'Plate confirmation score',
+                value: '${settings.minReads}',
+                range: '1–10',
+              ),
+              _AlprValueChip(
+                label: 'Duplicate plate cooldown',
+                value: '${settings.cooldownSeconds}s',
+                range: '0–300 seconds',
+              ),
+              _AlprValueChip(
+                label: 'Backend request timeout',
+                value: '${settings.timeoutSeconds}s',
+                range: '1–10 seconds',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Defaults shown until the ALPR service config is connected to this app. Confirmation score is weighted and may be lower than the number of OCR reads.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOutsideEditorCard() {
+    return SentryCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: const [
+          SectionHeader(
+            title: 'Settings outside the admin editor',
+            subtitle: 'Code- or deployment-controlled; not editable here.',
+          ),
+          SizedBox(height: 10),
+          _HandoffSettingRow(
+            setting: 'Plate-format rules',
+            behavior:
+                'Philippine plate patterns, normalization, and character corrections are defined in code.',
+            owner: 'ALPR development',
+          ),
+          _HandoffSettingRow(
+            setting: 'SENTRY observation retries',
+            behavior:
+                'Retries use 1, 2, and 4 seconds of backoff within the known receipt window. Uncertain registrations are reconciled with the original observation.',
+            owner: 'ALPR development',
+          ),
+          _HandoffSettingRow(
+            setting: 'SENTRY registration freshness',
+            behavior:
+                'api.max_registration_age_sec defaults to 10 seconds and is read from local YAML at startup.',
+            owner: 'Deployment',
+          ),
+          _HandoffSettingRow(
+            setting: 'Camera reconnect',
+            behavior: 'Failed connections back off from 2 to 30 seconds.',
+            owner: 'ALPR development',
+          ),
+          _HandoffSettingRow(
+            setting: 'Credentials and device identity',
+            behavior:
+                'Camera passwords, SENTRY keys, backend endpoints, registered producer/checkpoint/lane IDs, lane direction, and car-only eligibility are deployment-controlled.',
+            owner: 'Deployment',
+            isLast: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openAlprHandoffDialog(BuildContext context) async {
+    final initial = const AlprSettings();
+    final detectionController = TextEditingController(
+      text: initial.detectionConfidence.toStringAsFixed(2),
+    );
+    final ocrController = TextEditingController(
+      text: initial.ocrConfidence.toStringAsFixed(2),
+    );
+    final minReadsController =
+        TextEditingController(text: '${initial.minReads}');
+    final cooldownController =
+        TextEditingController(text: '${initial.cooldownSeconds}');
+    final timeoutController =
+        TextEditingController(text: '${initial.timeoutSeconds}');
+
+    AlprSettings? currentSettings() {
+      final detection = double.tryParse(detectionController.text.trim());
+      final ocr = double.tryParse(ocrController.text.trim());
+      final reads = int.tryParse(minReadsController.text.trim());
+      final cooldown = int.tryParse(cooldownController.text.trim());
+      final timeout = int.tryParse(timeoutController.text.trim());
+      if (detection == null ||
+          ocr == null ||
+          reads == null ||
+          cooldown == null ||
+          timeout == null) {
+        return null;
+      }
+      final parsed = AlprSettings(
+        detectionConfidence: detection,
+        ocrConfidence: ocr,
+        minReads: reads,
+        cooldownSeconds: cooldown,
+        timeoutSeconds: timeout,
+      );
+      return parsed.isValid ? parsed : null;
+    }
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) {
+            final settings = currentSettings();
+            return AlertDialog(
+              title: const Text('Prepare ALPR config.yaml'),
+              content: SizedBox(
+                width: 460,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Callout(
+                        tone: PillTone.warn,
+                        icon: Icons.info_outline_rounded,
+                        title: 'Manual delivery required',
+                        message:
+                            'These values are not saved to the backend or applied live. Merge the generated keys into the ALPR service local config.yaml; preserve deployment-only keys, then restart that service.',
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        key: const Key('alpr_detection_confidence_field'),
+                        controller: detectionController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Plate detection confidence',
+                          helperText: '0.00–1.00',
+                        ),
+                        onChanged: (_) => update(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        key: const Key('alpr_ocr_confidence_field'),
+                        controller: ocrController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'OCR confidence',
+                          helperText: '0.00–1.00',
+                        ),
+                        onChanged: (_) => update(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        key: const Key('alpr_min_reads_field'),
+                        controller: minReadsController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Plate confirmation score',
+                          helperText: '1–10 · weighted score',
+                        ),
+                        onChanged: (_) => update(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        key: const Key('alpr_cooldown_field'),
+                        controller: cooldownController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Duplicate plate cooldown (seconds)',
+                          helperText: '0–300 seconds',
+                        ),
+                        onChanged: (_) => update(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        key: const Key('alpr_timeout_field'),
+                        controller: timeoutController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Backend request timeout (seconds)',
+                          helperText: '1–10 seconds',
+                        ),
+                        onChanged: (_) => update(() {}),
+                      ),
+                      if (settings == null) ...[
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Enter values within the proposed ranges to copy the config.',
+                          style: TextStyle(color: Colors.red),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    detectionController.text =
+                        initial.detectionConfidence.toStringAsFixed(2);
+                    ocrController.text =
+                        initial.ocrConfidence.toStringAsFixed(2);
+                    minReadsController.text = '${initial.minReads}';
+                    cooldownController.text = '${initial.cooldownSeconds}';
+                    timeoutController.text = '${initial.timeoutSeconds}';
+                    update(() {});
+                  },
+                  child: const Text('Reset defaults'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close'),
+                ),
+                FilledButton.icon(
+                  key: const Key('alpr_copy_config_button'),
+                  onPressed: settings == null
+                      ? null
+                      : () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: settings.toLocalYaml()),
+                          );
+                          if (ctx.mounted) {
+                            showSentryToast(
+                              ctx,
+                              'ALPR YAML copied. Paste into local config.yaml and restart the service.',
+                              tone: PillTone.ok,
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.copy_rounded, size: 17),
+                  label: const Text('Copy YAML'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      detectionController.dispose();
+      ocrController.dispose();
+      minReadsController.dispose();
+      cooldownController.dispose();
+      timeoutController.dispose();
+    }
   }
 
   Future<void> _openDisplaySettingsDialog(
@@ -253,14 +555,14 @@ class SettingsScreen extends ConsumerWidget {
         1;
     final timezone = display['timezone']?.toString() ?? 'Asia/Manila';
 
-    var campusName = display['campus_name']?.toString() ?? 'BatStateU Alangilan';
+    var campusName =
+        display['campus_name']?.toString() ?? 'BatStateU Alangilan';
     var refreshSecondsText =
         (display['dashboard_refresh_seconds'] as num?)?.toInt().toString() ??
             '15';
     final rawLot = display['default_map_lot']?.toString();
-    var defaultLot = kCampusParkingLots.any((l) => l.lotCode == rawLot)
-        ? rawLot
-        : null;
+    var defaultLot =
+        kCampusParkingLots.any((l) => l.lotCode == rawLot) ? rawLot : null;
     var busy = false;
     String? error;
 
@@ -391,5 +693,79 @@ class SettingsScreen extends ConsumerWidget {
         '${hex(b[6])}${hex(b[7])}-'
         '${hex(b[8])}${hex(b[9])}-'
         '${b.sublist(10).map(hex).join()}';
+  }
+}
+
+class _AlprValueChip extends StatelessWidget {
+  final String label;
+  final String value;
+  final String range;
+
+  const _AlprValueChip({
+    required this.label,
+    required this.value,
+    required this.range,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      constraints: const BoxConstraints(minWidth: 170, maxWidth: 260),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border.all(color: theme.dividerColor),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Text(value, style: theme.textTheme.titleMedium),
+          Text('Allowed: $range', style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+class _HandoffSettingRow extends StatelessWidget {
+  final String setting;
+  final String behavior;
+  final String owner;
+  final bool isLast;
+
+  const _HandoffSettingRow({
+    required this.setting,
+    required this.behavior,
+    required this.owner,
+    this.isLast = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(setting, style: theme.textTheme.titleSmall),
+              StatusPill(label: owner, tone: PillTone.neutral),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(behavior, style: theme.textTheme.bodyMedium),
+          if (!isLast) const Divider(height: 24),
+        ],
+      ),
+    );
   }
 }
