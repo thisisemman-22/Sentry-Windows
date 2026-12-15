@@ -410,8 +410,10 @@ class _Inspector extends ConsumerWidget {
                   label: 'System',
                   value: health.overallStatus == 'unknown'
                       ? 'Awaiting telemetry'
-                      : health.overallStatus),
-              KeyValueRow(label: 'Scheduler', value: health.schedulerStatus),
+                      : StatusPill.humanize(health.overallStatus)),
+              KeyValueRow(
+                  label: 'Scheduler',
+                  value: StatusPill.humanize(health.schedulerStatus)),
               if (failures.isNotEmpty)
                 Material(
                   type: MaterialType.transparency,

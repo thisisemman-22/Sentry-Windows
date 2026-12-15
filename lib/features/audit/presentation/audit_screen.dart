@@ -340,14 +340,14 @@ class _LiveAuditState extends ConsumerState<_LiveAudit> {
                     for (final t
                         in facets.valueOrNull?.data?.targetTypes ?? <String>[])
                       FilterChip(
-                        label: Text(t),
+                        label: Text(StatusPill.humanize(t)),
                         selected: target == t,
                         onSelected: (v) => filter(() => target = v ? t : null),
                       ),
                     for (final r
                         in facets.valueOrNull?.data?.results ?? <String>[])
                       FilterChip(
-                        label: Text(r),
+                        label: Text(StatusPill.humanize(r)),
                         selected: result == r,
                         onSelected: (v) => filter(() => result = v ? r : null),
                       ),
@@ -387,15 +387,16 @@ class _LiveAuditState extends ConsumerState<_LiveAudit> {
                       recordList(
                         rows.map(
                           (entry) => SentryRowTile(
-                            title: entry.action.replaceAll('_', ' '),
+                            title: StatusPill.humanize(entry.action),
                             subtitle: entry.createdAtUtc == null
                                 ? entry.actor
                                 : ManilaTime.formatDateTime(
                                     entry.createdAtUtc!),
                             badges: [
-                              if (entry.result != null)
+                              if (entry.result != null &&
+                                  entry.result!.trim().isNotEmpty)
                                 StatusPill(
-                                  label: entry.result!,
+                                  label: StatusPill.humanize(entry.result),
                                   tone: PillTone.neutral,
                                 ),
                             ],
@@ -404,7 +405,7 @@ class _LiveAuditState extends ConsumerState<_LiveAudit> {
                                   .read(adminAuditSettingsRepositoryProvider);
                               showRecordInspector(
                                 context,
-                                title: entry.action.replaceAll('_', ' '),
+                                title: StatusPill.humanize(entry.action),
                                 load: () => repo.getAuditDetail(entry.auditId),
                                 content: (ctx, d) => Column(
                                   children: [

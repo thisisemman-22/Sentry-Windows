@@ -20,6 +20,7 @@ class DeviceMonitoringScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
+    final isReal = ref.watch(appConfigProvider).isReal;
 
     return ScreenScaffold(
       children: [
@@ -28,16 +29,17 @@ class DeviceMonitoringScreen extends ConsumerWidget {
           subtitle:
               'Cameras, RFID readers, and gate controllers across campus. Click any device for firmware and heartbeat details.',
           actions: [
-            OutlinedButton.icon(
-              key: const Key('devices_refresh_btn'),
-              onPressed: () {
-                ref
-                    .read(sentryScenarioProvider.notifier)
-                    .refreshRealSnapshot();
-              },
-              icon: const Icon(Icons.refresh_rounded, size: 17),
-              label: const Text('Refresh'),
-            ),
+            if (isReal)
+              OutlinedButton.icon(
+                key: const Key('devices_refresh_btn'),
+                onPressed: () {
+                  ref
+                      .read(sentryScenarioProvider.notifier)
+                      .refreshRealSnapshot();
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: const Text('Refresh'),
+              ),
           ],
         ),
         const SizedBox(height: 24),
@@ -49,17 +51,19 @@ class DeviceMonitoringScreen extends ConsumerWidget {
               icon: Icons.router_outlined,
               title: 'No site devices loaded',
               message:
-                  'Waiting for camera, RFID reader, and gate controller telemetry from FastAPI.',
-              action: OutlinedButton.icon(
-                key: const Key('devices_retry_button'),
-                onPressed: () {
-                  ref
-                      .read(sentryScenarioProvider.notifier)
-                      .refreshRealSnapshot();
-                },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Retry'),
-              ),
+                  'Waiting for live status from cameras, RFID readers, and gate controllers.',
+              action: isReal
+                  ? OutlinedButton.icon(
+                      key: const Key('devices_retry_button'),
+                      onPressed: () {
+                        ref
+                            .read(sentryScenarioProvider.notifier)
+                            .refreshRealSnapshot();
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Retry'),
+                    )
+                  : null,
             ),
           )
         else
@@ -135,8 +139,20 @@ class DeviceMonitoringScreen extends ConsumerWidget {
         .trim();
   }
 
+  static String _friendlyDeviceType(String rawType) {
+    return switch (rawType) {
+      'rfid_reader' => 'RFID reader',
+      'gate_controller' => 'Gate controller',
+      'overhead_camera' => 'Overhead camera',
+      'alpr_camera' => 'ALPR camera',
+      'face_camera' => 'Face camera',
+      _ => StatusPill.humanize(rawType),
+    };
+  }
+
   void _showDeviceDetails(BuildContext context, DeviceDto dev) {
     final status = dev.effectiveStatus();
+    final errCode = dev.lastErrorCode?.trim() ?? '';
     showDetailsSheet<void>(
       context,
       title: '${dev.deviceCode} · ${_friendlyDeviceName(dev)}',
@@ -147,10 +163,10 @@ class DeviceMonitoringScreen extends ConsumerWidget {
           Row(
             children: [
               StatusPill.fromDeviceStatus(status),
-              if (dev.lastErrorCode != null) ...[
+              if (errCode.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 StatusPill(
-                  label: dev.lastErrorCode!,
+                  label: errCode,
                   tone: PillTone.err,
                   monospace: true,
                 ),
@@ -163,7 +179,7 @@ class DeviceMonitoringScreen extends ConsumerWidget {
           KeyValueRow(label: 'Location', value: dev.locationLabel),
           KeyValueRow(
             label: 'Type',
-            value: dev.deviceType,
+            value: _friendlyDeviceType(dev.deviceType),
           ),
           if (dev.softwareVersion.trim().isNotEmpty)
             KeyValueRow(
@@ -342,9 +358,10 @@ class _DeviceRowCard extends ConsumerWidget {
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             StatusPill.fromDeviceStatus(status),
-                            if (device.lastErrorCode != null)
+                            if (device.lastErrorCode != null &&
+                                device.lastErrorCode!.trim().isNotEmpty)
                               StatusPill(
-                                label: device.lastErrorCode!,
+                                label: device.lastErrorCode!.trim(),
                                 tone: PillTone.err,
                                 monospace: true,
                               ),

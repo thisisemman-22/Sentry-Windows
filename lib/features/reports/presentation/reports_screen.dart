@@ -386,6 +386,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       'guard',
                       'guest',
                     ],
+                    itemLabel: StatusPill.humanize,
                     onChanged: (v) => setState(() => _roleFilter = v),
                   ),
                   if (_selectedReport?.supportsStatusFilter ?? false)
@@ -837,9 +838,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     List<List<String>> rows, {
     required int maxRows,
   }) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: DataTable(
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: constraints.maxWidth),
+          child: DataTable(
         columns: [
           for (final h in rows.first)
             DataColumn(
@@ -866,6 +870,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ],
             ),
         ],
+          ),
+        ),
       ),
     );
   }
@@ -890,6 +896,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     required String value,
     required List<String> items,
     required ValueChanged<String> onChanged,
+    String Function(String)? itemLabel,
   }) {
     return SizedBox(
       width: 170,
@@ -903,7 +910,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             DropdownMenuItem(
               value: item,
               child: Text(
-                item,
+                itemLabel != null ? itemLabel(item) : item,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

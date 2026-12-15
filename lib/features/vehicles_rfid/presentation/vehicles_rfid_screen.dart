@@ -146,7 +146,7 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
               icon: Icons.directions_car_outlined,
               title: 'No vehicles loaded',
               message:
-                  'Approved campus vehicles appear here once synced with FastAPI.',
+                  'Approved campus vehicles appear here once synced with the server.',
             )
           else
             Builder(builder: (context) {
@@ -183,7 +183,8 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                         StatusPill(
                           label: pageItems[i].v.isGateEligible
                               ? 'Gate Eligible'
-                              : pageItems[i].v.approvalStatus,
+                              : StatusPill.humanize(
+                                  pageItems[i].v.approvalStatus),
                           tone: pageItems[i].v.isGateEligible
                               ? PillTone.ok
                               : PillTone.warn,
@@ -312,7 +313,7 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                   'rejected'
                 ])
                   ChoiceChip(
-                    label: Text(f),
+                    label: Text(StatusPill.humanize(f)),
                     selected: _reqFilter == f,
                     onSelected: (_) => setState(() {
                       _reqFilter = f;
@@ -358,7 +359,7 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                           : '${pageRequests[i].vehicleType == 'motorcycle' ? 'Motorcycle' : 'Car'} · ${pageRequests[i].userRole}',
                       badges: [
                         StatusPill(
-                          label: pageRequests[i].status,
+                          label: StatusPill.humanize(pageRequests[i].status),
                           tone: pageRequests[i].status == 'approved'
                               ? PillTone.ok
                               : pageRequests[i].status == 'rejected'
@@ -467,7 +468,7 @@ class _VehiclesRfidScreenState extends ConsumerState<VehiclesRfidScreen> {
                     : 'Unassigned tag',
                 badges: [
                   StatusPill(
-                    label: pageTags[i].status,
+                    label: StatusPill.humanize(pageTags[i].status),
                     tone: pageTags[i].status == 'active'
                         ? PillTone.ok
                         : pageTags[i].status == 'deactivated'

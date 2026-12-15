@@ -265,7 +265,7 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
                               subtitle: details,
                               badges: [
                                 StatusPill(
-                                  label: v.status,
+                                  label: StatusPill.humanize(v.status),
                                   tone: v.status == 'approved'
                                       ? PillTone.ok
                                       : v.status == 'rejected'
@@ -316,7 +316,7 @@ class _LiveFleetState extends ConsumerState<LiveFleet> {
                               subtitle: tagSubtitle,
                               badges: [
                                 StatusPill(
-                                  label: t.status,
+                                  label: StatusPill.humanize(t.status),
                                   tone: t.status == 'active'
                                       ? PillTone.ok
                                       : t.status == 'deactivated'
@@ -720,11 +720,13 @@ class _RfidRequestsSheetState extends ConsumerState<_RfidRequestsSheet> {
           data.requests.map((req) {
             final isOpen = req.status == 'open';
             return SentryRowTile(
-              title: '${req.kind} · ${req.universityId ?? req.userId}',
-              subtitle: req.note ?? req.resolution ?? req.status,
+              title:
+                  '${StatusPill.humanize(req.kind)} · ${req.universityId ?? req.userId}',
+              subtitle:
+                  req.note ?? req.resolution ?? StatusPill.humanize(req.status),
               badges: [
                 StatusPill(
-                  label: req.status,
+                  label: StatusPill.humanize(req.status),
                   tone: isOpen ? PillTone.warn : PillTone.neutral,
                 ),
               ],

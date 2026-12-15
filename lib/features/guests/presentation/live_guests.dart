@@ -320,7 +320,7 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
                           subtitle: d.users[i].email,
                           badges: [
                             StatusPill(
-                              label: d.users[i].status ?? 'Unknown',
+                              label: StatusPill.humanize(d.users[i].status),
                               tone: d.users[i].status == 'active'
                                   ? PillTone.ok
                                   : d.users[i].status == 'suspended'
@@ -369,7 +369,8 @@ class _LiveGuestsState extends ConsumerState<LiveGuests> {
                                   ].join(' · '),
                                   badges: [
                                     StatusPill(
-                                      label: d.visits[i].status,
+                                      label:
+                                          StatusPill.humanize(d.visits[i].status),
                                       tone: d.visits[i].status == 'approved'
                                           ? PillTone.ok
                                           : d.visits[i].status == 'rejected'

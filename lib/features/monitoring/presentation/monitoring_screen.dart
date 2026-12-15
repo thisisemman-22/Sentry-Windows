@@ -390,7 +390,7 @@ class _GuardAccountsAdminTabState
           monospace: true,
         ),
         StatusPill(
-          label: guard.isActive ? 'active' : 'inactive',
+          label: guard.isActive ? 'Active' : 'Inactive',
           tone: guard.isActive ? PillTone.ok : PillTone.err,
         ),
       ],

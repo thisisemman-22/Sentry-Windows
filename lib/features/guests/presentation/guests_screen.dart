@@ -305,7 +305,7 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
       subtitle: timeWindow,
       badges: [
         StatusPill(
-          label: req.status,
+          label: StatusPill.humanize(req.status),
           tone: tone,
         ),
         if (req.isOverdue())
@@ -505,7 +505,7 @@ class _GuestsScreenState extends ConsumerState<GuestsScreen> {
                           '${pageAccounts[i].email} · ${pageAccounts[i].phone}',
                       badges: [
                         StatusPill(
-                          label: pageAccounts[i].status,
+                          label: StatusPill.humanize(pageAccounts[i].status),
                           tone: pageAccounts[i].status == 'active'
                               ? PillTone.ok
                               : pageAccounts[i].status == 'suspended'

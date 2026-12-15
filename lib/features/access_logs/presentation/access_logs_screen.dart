@@ -219,16 +219,27 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
               message: sysState.visits.isEmpty
                   ? 'Confirmed gate passages will appear here once vehicles enter the campus.'
                   : 'Try clearing the filter or search query.',
-              action: OutlinedButton.icon(
-                key: const Key('access_logs_retry_button'),
-                onPressed: () {
-                  ref
-                      .read(sentryScenarioProvider.notifier)
-                      .refreshRealSnapshot();
-                },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Retry'),
-              ),
+              action: sysState.visits.isNotEmpty
+                  ? OutlinedButton.icon(
+                      onPressed: () => setState(() {
+                        _visitStatusFilter = 'all';
+                        _searchQuery = '';
+                      }),
+                      icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                      label: const Text('Clear filters'),
+                    )
+                  : (ref.watch(appConfigProvider).isReal
+                      ? OutlinedButton.icon(
+                          key: const Key('access_logs_retry_button'),
+                          onPressed: () {
+                            ref
+                                .read(sentryScenarioProvider.notifier)
+                                .refreshRealSnapshot();
+                          },
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Retry'),
+                        )
+                      : null),
             )
           else
             Builder(builder: (context) {
@@ -374,16 +385,18 @@ class _AccessLogsScreenState extends ConsumerState<AccessLogsScreen> {
               title: 'No gate attempts recorded',
               message:
                   'Live entry and exit verification attempts will be logged here.',
-              action: OutlinedButton.icon(
-                key: const Key('attempt_history_retry_button'),
-                onPressed: () {
-                  ref
-                      .read(sentryScenarioProvider.notifier)
-                      .refreshRealSnapshot();
-                },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Retry'),
-              ),
+              action: ref.watch(appConfigProvider).isReal
+                  ? OutlinedButton.icon(
+                      key: const Key('attempt_history_retry_button'),
+                      onPressed: () {
+                        ref
+                            .read(sentryScenarioProvider.notifier)
+                            .refreshRealSnapshot();
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Retry'),
+                    )
+                  : null,
             )
           else
             Builder(builder: (context) {

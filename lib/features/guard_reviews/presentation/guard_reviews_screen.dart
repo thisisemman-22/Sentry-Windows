@@ -1,5 +1,4 @@
 import '../../guard_ops/presentation/live_operations.dart';
-import '../../../core/widgets/ui/record_inspector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
@@ -140,62 +139,6 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
           subtitle:
               'Select a case to inspect its evidence and decision history.',
           actions: [
-            if (isGuard && ref.watch(appConfigProvider).isReal)
-              OutlinedButton.icon(
-                  icon: const Icon(Icons.assignment_ind_outlined),
-                  label: const Text('Case assignments'),
-                  onPressed: () {
-                    final repo = ref.read(guardOpsRepositoryProvider);
-                    showRecordInspector(context,
-                        title: 'Case assignments',
-                        load: repo.listCases,
-                        content: (ctx, data) => recordList(data.cases.map((c) {
-                              final type = c['case_type']?.toString(),
-                                  id = c['case_id']?.toString();
-                              final status =
-                                  c['status']?.toString() ?? 'Unknown';
-                              final claim =
-                                  status == 'open' || status == 'pending';
-                              return SentryRowTile(
-                                  title: (c['plate_text'] ??
-                                          c['plate_number'] ??
-                                          c['reason'] ??
-                                          type ??
-                                          'Review case')
-                                      .toString(),
-                                  subtitle: status,
-                                  actions: [
-                                    if (type != null &&
-                                        id != null &&
-                                        (claim || status == 'claimed'))
-                                      TextButton(
-                                          child:
-                                              Text(claim ? 'Claim' : 'Release'),
-                                          onPressed: () async {
-                                            Navigator.pop(ctx);
-                                            final result = claim
-                                                ? await repo.claimCase(
-                                                    caseType: type, caseId: id)
-                                                : await repo.releaseCase(
-                                                    caseType: type, caseId: id);
-                                            if (context.mounted) {
-                                              showSentryToast(
-                                                  context,
-                                                  result.ok
-                                                      ? (claim
-                                                          ? 'Case claimed'
-                                                          : 'Case released')
-                                                      : (result
-                                                              .error?.message ??
-                                                          'Unable to update assignment'),
-                                                  tone: result.ok
-                                                      ? PillTone.ok
-                                                      : PillTone.err);
-                                            }
-                                          }),
-                                  ]);
-                            }), empty: 'No case assignments.'));
-                  }),
             if (!isGuard)
               const StatusPill(
                 key: Key('resolved_by_guards_badge'),
@@ -457,12 +400,6 @@ class _GuardReviewsScreenState extends ConsumerState<GuardReviewsScreen> {
               runSpacing: 10,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (!isGuard)
-                  const StatusPill(
-                    label: 'Read-only · Resolved by Guards',
-                    icon: Icons.visibility_outlined,
-                    tone: PillTone.neutral,
-                  ),
                 OutlinedButton.icon(
                   key: const Key('guard_review_escalate_button'),
                   onPressed:

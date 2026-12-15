@@ -75,8 +75,8 @@ final _feed = FutureProvider.autoDispose
   }
 });
 
-String _label(Object? value) =>
-    (value?.toString() ?? 'Unknown').replaceAll('_', ' ').toLowerCase();
+String _label(Object? value, {String fallback = 'Unknown'}) =>
+    StatusPill.humanize(value?.toString(), fallback: fallback);
 
 class LiveOperations extends ConsumerWidget {
   final String title;
@@ -233,7 +233,9 @@ class LiveOperations extends ConsumerWidget {
                   : PillTone.neutral,
         ),
       OperationsFeed.lots => (
-          row['lot_code'],
+          (row['lot_code']?.toString().trim().isNotEmpty == true)
+              ? row['lot_code']
+              : 'Parking lot',
           row['overflow'] == true
               ? 'Overflow capacity'
               : '${row['available'] ?? '—'} available',
@@ -243,20 +245,23 @@ class LiveOperations extends ConsumerWidget {
           row['overflow'] == true ? PillTone.warn : PillTone.ok,
         ),
       OperationsFeed.cameras => (
-          row['producer_id'],
+          (row['producer_id']?.toString().trim().isNotEmpty == true)
+              ? row['producer_id']
+              : 'Camera',
           row['location']?.toString() ?? 'Gate feed',
           row['online'] == true ? 'Online' : 'Offline',
           row['online'] == true ? PillTone.ok : PillTone.err,
         ),
       OperationsFeed.events => (
-          _label(row['event_type']),
+          _label(row['event_type'], fallback: 'Gate event'),
           [
             if (DateTime.tryParse(row['occurred_at']?.toString() ?? '')
                 case final time?)
               ManilaTime.formatShort(time),
           ].join(' · '),
-          summary is Map && summary['outcome'] != null
-              ? _label(summary['outcome'])
+          summary is Map &&
+                  summary['outcome']?.toString().trim().isNotEmpty == true
+              ? _label(summary['outcome'], fallback: 'Event')
               : 'Event',
           summary is Map &&
                   summary['outcome'].toString().toLowerCase().contains('allow')
@@ -270,20 +275,22 @@ class LiveOperations extends ConsumerWidget {
                   : PillTone.info,
         ),
       OperationsFeed.overdue => (
-          row['guest_name'],
+          (row['guest_name']?.toString().trim().isNotEmpty == true)
+              ? row['guest_name']
+              : 'Guest visitor',
           row['vehicle'] is Map ? row['vehicle']['plate'] : 'Overdue vehicle',
           'Overdue',
           PillTone.err,
         ),
       OperationsFeed.cases => (
-          _label(row['reason']),
+          _label(row['reason'], fallback: 'Review case'),
           row['lot_code'] != null
               ? 'Lot ${row['lot_code']}'
               : 'Manual verification',
-          _label(row['status']),
-          _label(row['status']) == 'resolved'
+          _label(row['status'], fallback: 'Pending'),
+          _label(row['status']).toLowerCase() == 'resolved'
               ? PillTone.ok
-              : _label(row['status']) == 'claimed'
+              : _label(row['status']).toLowerCase() == 'claimed'
                   ? PillTone.info
                   : PillTone.warn,
         ),
@@ -496,9 +503,19 @@ class _CaseDetailState extends ConsumerState<_CaseDetail> {
                   initialValue: slotAction,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Slot action'),
-                  items: [
-                    for (final action in ['keep', 'release', 'reassign'])
-                      DropdownMenuItem(value: action, child: Text(action)),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'keep',
+                      child: Text('Keep current slot'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'release',
+                      child: Text('Release slot'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'reassign',
+                      child: Text('Reassign slot'),
+                    ),
                   ],
                   onChanged:
                       busy ? null : (v) => setState(() => slotAction = v),

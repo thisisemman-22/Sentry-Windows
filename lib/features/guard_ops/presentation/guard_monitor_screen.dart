@@ -39,7 +39,6 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
     final p = SentryPalette.of(context);
     final sysState = ref.watch(sentryScenarioProvider);
     final ops = ref.watch(desktopOpsControllerProvider);
-    final config = ref.watch(appConfigProvider);
     final lots = sysState.computeLotSummaries();
     final awaitingPassage = sysState.activeLaneAttempts.values
         .where((a) =>
@@ -56,22 +55,9 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
 
     return ScreenScaffold(
       children: [
-        PageIntro(
+        const PageIntro(
           title: 'Monitor',
           subtitle: 'Parking availability and gate crossings.',
-          actions: [
-            if (config.isReal)
-              OutlinedButton.icon(
-                key: const Key('guard_monitor_refresh_button'),
-                onPressed: () {
-                  ref
-                      .read(sentryScenarioProvider.notifier)
-                      .refreshRealSnapshot();
-                },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Refresh'),
-              ),
-          ],
         ),
         const SizedBox(height: 20),
 
@@ -85,7 +71,7 @@ class _GuardMonitorScreenState extends ConsumerState<GuardMonitorScreen> {
                     icon: Icons.local_parking_outlined,
                     title: 'Awaiting lot telemetry',
                     message:
-                        'Live B1–B5 bay availability will populate once FastAPI telemetry connects.',
+                        'Live B1–B5 bay availability will appear once the server connects.',
                   ),
                 )
               : LayoutBuilder(
