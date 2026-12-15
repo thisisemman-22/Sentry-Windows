@@ -162,13 +162,12 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
       if (a != null) ...[
         KeyValueRow(label: 'University ID', value: a.universityId),
         KeyValueRow(label: 'Email', value: a.email ?? 'Unavailable'),
-        KeyValueRow(label: 'Role', value: a.role),
-        KeyValueRow(label: 'Status', value: a.status ?? 'Unknown'),
+        KeyValueRow(label: 'Role', value: StatusPill.humanize(a.role)),
+        KeyValueRow(label: 'Status', value: StatusPill.humanize(a.status)),
         if (!widget.guest && faceSummary != null)
           KeyValueRow(
             label: 'Face enrollment',
-            value: faceSummary!.status,
-            mono: true,
+            value: StatusPill.humanize(faceSummary!.status),
           ),
         if (!widget.guest && vehicles.isNotEmpty) ...[
           const Divider(height: 20),
@@ -205,7 +204,7 @@ class _LiveAccountState extends ConsumerState<LiveAccount> {
                           ),
                         ),
                         StatusPill(
-                          label: v.status,
+                          label: StatusPill.humanize(v.status),
                           tone: v.status == 'approved'
                               ? PillTone.ok
                               : PillTone.warn,

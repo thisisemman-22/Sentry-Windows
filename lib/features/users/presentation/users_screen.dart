@@ -93,7 +93,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
 
     final subTab = ref.watch(usersSubTabProvider);
     final sysState = ref.watch(sentryScenarioProvider);
-    final opsState = ref.watch(desktopOpsControllerProvider);
 
     const titles = [
       'Directory',
@@ -138,23 +137,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   ),
                 ],
               ),
-            2 => ref.watch(appConfigProvider).isReal
-                ? LiveFaceEnrollment(initialCode: _selectedFaceUserCode)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      AdministrationScreen(
-                        embeddedSubTab: 2,
-                        initialEnrollmentUserCode: _selectedFaceUserCode,
-                        onOpenFaceEnrollmentTab: () =>
-                            ref.read(usersSubTabProvider.notifier).state = 2,
-                      ),
-                      if (opsState.faceHistory.isNotEmpty) ...[
-                        const SizedBox(height: 18),
-                        _FaceHistoryCard(history: opsState.faceHistory),
-                      ],
-                    ],
-                  ),
+            2 => LiveFaceEnrollment(initialCode: _selectedFaceUserCode),
             _ => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -281,7 +264,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                             ? null
                             : ManilaTime.formatDateTime(a.createdAtUtc!),
                         badges: [
-                          StatusPill(label: a.status, tone: PillTone.neutral),
+                          StatusPill(
+                            label: StatusPill.humanize(a.status),
+                            tone: PillTone.neutral,
+                          ),
                         ],
                         actions: [
                           if (a.status == 'pending' &&
@@ -500,32 +486,54 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         ),
                         SizedBox(
                           width: 185,
-                          child: DropdownButtonFormField<String>(
-                            key: const Key('users_status_filter'),
-                            initialValue: _statusFilter,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Status',
-                              isDense: true,
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                  value: 'all', child: Text('All statuses')),
-                              DropdownMenuItem(
-                                  value: 'active', child: Text('Active')),
-                              DropdownMenuItem(
-                                  value: 'suspended', child: Text('Suspended')),
-                              DropdownMenuItem(
-                                  value: 'first_login_required',
-                                  child: Text('First login required')),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() {
-                                  _page = 0;
-                                  _statusFilter = v;
-                                });
-                              }
+                          child: Builder(
+                            builder: (context) {
+                              final statusItems = real
+                                  ? const [
+                                      ('all', 'All statuses'),
+                                      ('active', 'Active'),
+                                      ('pending', 'Pending'),
+                                      ('suspended', 'Suspended'),
+                                      ('deactivated', 'Deactivated'),
+                                      ('no_account', 'No account'),
+                                    ]
+                                  : const [
+                                      ('all', 'All statuses'),
+                                      ('active', 'Active'),
+                                      ('suspended', 'Suspended'),
+                                      (
+                                        'first_login_required',
+                                        'First login required',
+                                      ),
+                                    ];
+                              final currentStatus = statusItems
+                                      .any((e) => e.$1 == _statusFilter)
+                                  ? _statusFilter
+                                  : 'all';
+                              return DropdownButtonFormField<String>(
+                                key: const Key('users_status_filter'),
+                                initialValue: currentStatus,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Status',
+                                  isDense: true,
+                                ),
+                                items: [
+                                  for (final item in statusItems)
+                                    DropdownMenuItem(
+                                      value: item.$1,
+                                      child: Text(item.$2),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() {
+                                      _page = 0;
+                                      _statusFilter = v;
+                                    });
+                                  }
+                                },
+                              );
                             },
                           ),
                         ),
@@ -602,7 +610,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                         icon: Icons.people_outline_rounded,
                         title: 'No registered users loaded',
                         message:
-                            'User accounts appear here once synced with FastAPI.',
+                            'User accounts appear here once synced with the server.',
                       )
                     else ...[
                       for (var i = 0; i < visibleRows.length; i++) ...[
@@ -621,9 +629,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                                 '${u.roleCode} · ${maskIdentifierForReport(u.email)}',
                             badges: [
                               StatusPill(
-                                label: status == 'first_login_required'
-                                    ? 'First login required'
-                                    : status,
+                                label: StatusPill.humanize(status),
                                 tone: status == 'active'
                                     ? PillTone.ok
                                     : status == 'suspended'
@@ -829,7 +835,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 runSpacing: 8,
                 children: [
                   StatusPill(
-                    label: status,
+                    label: StatusPill.humanize(status),
                     tone: status == 'active'
                         ? PillTone.ok
                         : status == 'suspended'
@@ -901,7 +907,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                                 ),
                               ),
                               StatusPill(
-                                label: v.approvalStatus,
+                                label: StatusPill.humanize(v.approvalStatus),
                                 tone: v.isGateEligible
                                     ? PillTone.ok
                                     : PillTone.warn,
@@ -917,8 +923,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
               const SizedBox(height: 8),
               KeyValueRow(
                 label: 'Face Enrollment',
-                value: freshUser.faceEnrolled ? 'enrolled' : 'not_enrolled',
-                mono: true,
+                value: freshUser.faceEnrolled ? 'Enrolled' : 'Not enrolled',
               ),
               KeyValueRow(
                 label: 'RFID Tags',
@@ -1093,55 +1098,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _FaceHistoryCard extends StatelessWidget {
-  final List<FaceEnrollmentHistoryEntry> history;
-  const _FaceHistoryCard({required this.history});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = SentryPalette.of(context);
-    return SentryCard(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SectionHeader(
-            title: 'Enrollment history (metadata only)',
-            subtitle:
-                'Raw face images are never stored or previewed on Admin workstations.',
-          ),
-          const SizedBox(height: 12),
-          for (var i = 0; i < history.length; i++) ...[
-            if (i > 0) Divider(color: p.line, height: 18),
-            Row(
-              children: [
-                StatusPill(
-                  label: history[i].action,
-                  tone: history[i].action == 'withdrawn'
-                      ? PillTone.err
-                      : PillTone.info,
-                  monospace: true,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    '${history[i].userCode} · ${history[i].consentVersion}',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-                Text(
-                  '${history[i].actorUserCode} · ${ManilaTime.formatShort(history[i].occurredAtUtc)}',
-                  style: SentryTheme.mono(fontSize: 12, color: p.muted),
-                ),
-              ],
-            ),
-          ],
-        ],
       ),
     );
   }

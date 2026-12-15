@@ -7,8 +7,31 @@ import '../../../shared/models/contract_1_1_0_models.dart';
 import '../../../core/widgets/ui/sentry_ui.dart';
 import '../../face_registration/presentation/face_registration_screen.dart';
 
+final demoFaceOverridesProvider =
+    StateProvider<Map<String, AdminUserFaceSummaryDto>>((ref) => const {});
+
 final _matches = FutureProvider.autoDispose
     .family<List<AdminUserDto>, String>((ref, q) async {
+  if (!ref.watch(appConfigProvider).isReal) {
+    final dir = ref.watch(sentryScenarioProvider).participantDirectory;
+    final needle = q.trim().toLowerCase();
+    return dir
+        .where((u) =>
+            needle.isEmpty ||
+            u.fullName.toLowerCase().contains(needle) ||
+            u.userCode.toLowerCase().contains(needle) ||
+            u.email.toLowerCase().contains(needle))
+        .map((u) => AdminUserDto(
+              userId: u.userId,
+              universityId: u.userCode,
+              fullName: u.fullName,
+              role: u.roleCode,
+              email: u.email,
+              displayCode: u.userCode,
+              status: u.status,
+            ))
+        .toList();
+  }
   final response = await ref
       .watch(adminUsersRepositoryProvider)
       .listUsers(q: q.trim().isEmpty ? null : q.trim(), limit: 50);
@@ -19,6 +42,24 @@ final _matches = FutureProvider.autoDispose
 });
 final _status = FutureProvider.autoDispose
     .family<AdminUserFaceSummaryDto, String>((ref, id) async {
+  if (!ref.watch(appConfigProvider).isReal) {
+    final overrides = ref.watch(demoFaceOverridesProvider);
+    if (overrides.containsKey(id)) return overrides[id]!;
+    final dir = ref.watch(sentryScenarioProvider).participantDirectory;
+    final match = dir.where((u) => u.userId == id).firstOrNull;
+    final role = match?.roleCode ?? 'student';
+    return AdminUserFaceSummaryDto(
+      userId: id,
+      role: role,
+      roleAllowed: role != 'guest',
+      mode: 'demo',
+      status: (match?.faceEnrolled ?? false) ? 'enrolled' : 'not_enrolled',
+      inProgress: false,
+      sinceUtc: (match?.faceEnrolled ?? false)
+          ? DateTime.now().toUtc().subtract(const Duration(days: 14))
+          : null,
+    );
+  }
   final response =
       await ref.watch(adminUsersRepositoryProvider).getUserFace(id);
   if (!response.ok || response.data == null) {
@@ -242,6 +283,83 @@ class _EnrollmentRecordState extends ConsumerState<_EnrollmentRecord> {
       feedbackIsError = false;
     });
     try {
+      final isReal = ref.read(appConfigProvider).isReal;
+      if (!isReal) {
+        final current = ref.read(demoFaceOverridesProvider);
+        switch (action) {
+          case 'Start':
+          case 'Re-enroll':
+            if (!consent) return;
+            final demoId = 'demo-enr-$id';
+            final demoConsent = 'demo-consent-$id';
+            enrollment = demoId;
+            startedEnrollment = (
+              enrollmentId: demoId,
+              consentReference: demoConsent,
+            );
+            break;
+          case 'Cancel':
+            enrollment = null;
+            startedEnrollment = null;
+            break;
+          case 'Complete':
+            final prev = current[id];
+            ref.read(demoFaceOverridesProvider.notifier).state = {
+              ...current,
+              id: AdminUserFaceSummaryDto(
+                userId: id,
+                role: widget.user.role,
+                roleAllowed: true,
+                mode: 'demo',
+                status: 'enrolled',
+                inProgress: false,
+                sinceUtc: DateTime.now().toUtc(),
+                history: [
+                  {
+                    'action': 'enrolled',
+                    'template_id': template.text.trim(),
+                    'template_version': version.text.trim(),
+                  },
+                  ...?prev?.history,
+                ],
+              ),
+            };
+            enrollment = null;
+            startedEnrollment = null;
+            break;
+          case 'Withdraw':
+            final prev = current[id];
+            ref.read(demoFaceOverridesProvider.notifier).state = {
+              ...current,
+              id: AdminUserFaceSummaryDto(
+                userId: id,
+                role: widget.user.role,
+                roleAllowed: true,
+                mode: 'demo',
+                status: 'withdrawn',
+                inProgress: false,
+                sinceUtc: DateTime.now().toUtc(),
+                history: [
+                  {
+                    'action': 'withdrawn',
+                    'reason_code': reason.text.trim(),
+                  },
+                  ...?prev?.history,
+                ],
+              ),
+            };
+            enrollment = null;
+            startedEnrollment = null;
+            break;
+        }
+        if (mounted) {
+          ref.invalidate(_status(id));
+          feedback = 'Enrollment updated (Demo)';
+          feedbackIsError = false;
+        }
+        return;
+      }
+
       switch (action) {
         case 'Start':
         case 'Re-enroll':

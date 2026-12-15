@@ -398,54 +398,34 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('not_enrolled'), findsWidgets);
+      expect(find.text('Accounts'), findsOneWidget);
+      expect(find.byKey(const Key('upload_face_images_button')), findsNothing);
+      expect(find.byKey(const Key('capture_webcam_button')), findsNothing);
 
-      // Verify RA 10173 consent gate: Upload, Webcam, and Submit buttons are disabled before checking consent
-      final uploadBtnBefore = tester.widget<OutlinedButton>(
-        find.byKey(const Key('upload_face_images_button')),
-      );
-      final webcamBtnBefore = tester.widget<OutlinedButton>(
-        find.byKey(const Key('capture_webcam_button')),
-      );
-      final submitBtnBefore = tester.widget<FilledButton>(
-        find.byKey(const Key('submit_face_enrollment_button')),
-      );
-      expect(uploadBtnBefore.onPressed, isNull);
-      expect(webcamBtnBefore.onPressed, isNull);
-      expect(submitBtnBefore.onPressed, isNull);
-
-      // 6. Check the mandatory RA 10173 consent checkbox
-      await tester.tap(find.byKey(const Key('ra10173_consent_checkbox')));
+      // Select U008 in LiveFaceEnrollment directory
+      await tester.ensureVisible(find.text('Clarisse Mendoza').last);
+      await tester.tap(find.text('Clarisse Mendoza').last);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
 
-      // Capture 2 frames from webcam
-      await tester.tap(find.byKey(const Key('capture_webcam_button')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('capture_webcam_button')));
-      await tester.pump();
+      expect(find.text('not enrolled'), findsWidgets);
 
-      // Submit facial enrollment
-      await tester.tap(find.byKey(const Key('submit_face_enrollment_button')));
+      // Accept RA 10173 consent and start Demo enrollment session
+      await tester.tap(find.byType(CheckboxListTile));
       await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Start'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('enrolled'), findsWidgets);
       expect(
-        find.textContaining('Raw photos purged from memory'),
+        find.byKey(const Key('open_live_face_registration')),
         findsOneWidget,
       );
 
-      // 7. Test Revoke & Delete Embedding with confirmation dialog
-      await tester.tap(find.byKey(const Key('revoke_face_enrollment_button')));
+      // Cancel session cleanly
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-
-      await tester.tap(
-        find.byKey(const Key('confirm_revoke_face_enrollment_button')),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-
-      expect(find.text('not_enrolled'), findsWidgets);
+      await tester.pump(const Duration(milliseconds: 250));
 
       // 8. Verify newly registered user U008 also appears in Monitoring -> Entries & Exits -> Drivers & vehicles
       await tester.tap(find.byKey(const Key('nav_tab_monitoring')));

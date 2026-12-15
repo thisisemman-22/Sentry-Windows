@@ -1,6 +1,7 @@
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../shared/models/contract_1_1_0_models.dart';
+import '../../settings/models/service_settings_models.dart';
 
 /// Contract 1.1.0 Admin Repository covering 6 routes:
 /// - `admin-audit` (3 routes): list, facets, detail
@@ -82,6 +83,72 @@ class AdminAuditSettingsRepository {
     return apiClient.get<AdminSettingsHistoryDto>(
       '/api/v1/admin/settings/history',
       parser: AdminSettingsHistoryDto.fromJson,
+    );
+  }
+
+  // ===========================================================================
+  // Contract 1.2.1 Service Settings (`alpr`, `face`, `occupancy`)
+  // ===========================================================================
+
+  /// `GET /api/v1/admin/settings` parsed into Contract 1.2.1 snapshot.
+  Future<ApiEnvelope<ServiceSettingsSnapshot>> getServiceSettings() {
+    return apiClient.get<ServiceSettingsSnapshot>(
+      '/api/v1/admin/settings',
+      parser: (json) => ServiceSettingsSnapshot.fromJson(
+        Map<String, dynamic>.from(json as Map),
+      ),
+    );
+  }
+
+  /// `GET /api/v1/admin/settings/{group}` (`alpr` | `face` | `occupancy`).
+  Future<ApiEnvelope<ServiceSettingsSnapshot>> getServiceSettingsGroup(
+    String group,
+  ) {
+    return apiClient.get<ServiceSettingsSnapshot>(
+      '/api/v1/admin/settings/$group',
+      parser: (json) => ServiceSettingsSnapshot.fromJson(
+        Map<String, dynamic>.from(json as Map),
+      ),
+    );
+  }
+
+  /// `PATCH /api/v1/admin/settings` with `expected_version` and `change_id`.
+  Future<ApiEnvelope<ServiceSettingsSnapshot>> patchServiceSettings({
+    required Map<String, dynamic> values,
+    int? expectedVersion,
+    String? changeId,
+  }) {
+    return apiClient.patch<ServiceSettingsSnapshot>(
+      '/api/v1/admin/settings',
+      body: {
+        'values': values,
+        if (expectedVersion != null) 'expected_version': expectedVersion,
+        if (changeId != null && changeId.isNotEmpty) 'change_id': changeId,
+      },
+      parser: (json) => ServiceSettingsSnapshot.fromJson(
+        Map<String, dynamic>.from(json as Map),
+      ),
+    );
+  }
+
+  /// `POST /api/v1/admin/settings/reset` for `keys` or `group`.
+  Future<ApiEnvelope<ServiceSettingsSnapshot>> resetServiceSettings({
+    List<String>? keys,
+    String? group,
+    int? expectedVersion,
+    String? changeId,
+  }) {
+    return apiClient.post<ServiceSettingsSnapshot>(
+      '/api/v1/admin/settings/reset',
+      body: {
+        if (keys != null) 'keys': keys,
+        if (group != null) 'group': group,
+        if (expectedVersion != null) 'expected_version': expectedVersion,
+        if (changeId != null && changeId.isNotEmpty) 'change_id': changeId,
+      },
+      parser: (json) => ServiceSettingsSnapshot.fromJson(
+        Map<String, dynamic>.from(json as Map),
+      ),
     );
   }
 }
