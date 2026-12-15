@@ -165,6 +165,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
     final p = SentryPalette.of(context);
     final lotCode = widget.lotMeta.lotCode;
     final zoneDisplayName = widget.lotMeta.resolveName(widget.lotSpaces);
+    final canvasBg = Color.lerp(p.card, p.lotGround, p.isDark ? 0.55 : 0.45)!;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -240,7 +241,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
             height: lotCode == 'B5' ? null : canvasHeight,
             constraints:
                 lotCode == 'B5' ? const BoxConstraints(minHeight: 300) : null,
-            color: p.lotGround,
+            color: canvasBg,
             child: Stack(
               children: [
                 if (lotCode == 'B5')
@@ -424,7 +425,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
 
         return Container(
           decoration: BoxDecoration(
-            color: p.lotGround,
+            color: canvasBg,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: p.line),
           ),
@@ -526,7 +527,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
           Positioned.fill(
             child: CustomPaint(
               painter: _LotPerimeterPainter(
-                color: p.muted.withValues(alpha: 0.55),
+                color: p.muted.withValues(alpha: 0.28),
                 polygon: const [
                   Offset(18, 22),
                   Offset(992, 22),
@@ -644,7 +645,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
           Positioned.fill(
             child: CustomPaint(
               painter: _LotPerimeterPainter(
-                color: p.muted.withValues(alpha: 0.55),
+                color: p.muted.withValues(alpha: 0.28),
                 polygon: const [
                   Offset(24, 16),
                   Offset(656, 16),
@@ -743,7 +744,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
           Positioned.fill(
             child: CustomPaint(
               painter: _LotPerimeterPainter(
-                color: p.muted.withValues(alpha: 0.55),
+                color: p.muted.withValues(alpha: 0.28),
                 polygon: const [
                   Offset(24, 16),
                   Offset(656, 16),
@@ -843,7 +844,7 @@ class _LotBlueprintCanvasState extends State<LotBlueprintCanvas>
           Positioned.fill(
             child: CustomPaint(
               painter: _LotPerimeterPainter(
-                color: p.muted.withValues(alpha: 0.55),
+                color: p.muted.withValues(alpha: 0.28),
                 polygon: const [
                   Offset(348, 22),
                   Offset(672, 22),
@@ -971,31 +972,36 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
     final isPwd = space.isAccessiblePwd;
     final isUnconfirmed = space.isUnconfirmed;
 
-    Color bg = p.card;
+    Color bg = p.card.withValues(alpha: 0.55);
     Color borderColor = selected ? SentryColors.crimson : p.line;
     double borderWidth = selected ? 2.2 : 1.1;
 
     if (awaitingTelemetry) {
-      bg = isUnconfirmed ? p.subtle : p.card;
+      bg = (isUnconfirmed ? p.subtle : p.card).withValues(alpha: 0.55);
+      borderColor = p.line.withValues(alpha: 0.70);
     } else if (isUnconfirmed) {
-      bg = p.subtle;
+      bg = p.subtle.withValues(alpha: 0.48);
+      borderColor = p.muted.withValues(alpha: 0.35);
     } else if (space.hasOccupancyConflict) {
-      bg = p.errTint;
-      borderColor = selected ? p.text : p.err;
+      bg = p.err.withValues(alpha: p.isDark ? 0.18 : 0.12);
+      borderColor = selected ? p.text : p.err.withValues(alpha: 0.85);
       borderWidth = 1.8;
     } else if (space.isUnknownOrStale) {
-      bg = p.subtle;
+      bg = p.subtle.withValues(alpha: 0.48);
+      borderColor = p.muted.withValues(alpha: 0.35);
     } else if (space.allocationStatus == 'held') {
-      bg = p.warnTint;
-      borderColor = p.warn.withValues(alpha: 0.72);
+      bg = p.warn.withValues(alpha: p.isDark ? 0.16 : 0.11);
+      borderColor = p.warn.withValues(alpha: 0.78);
+      borderWidth = 1.3;
     } else if (space.isTrulyAvailableForAllocation) {
-      bg = p.card;
-      borderColor =
-          isMoto ? const Color(0xFF7C3AED).withValues(alpha: 0.6) : p.line;
+      bg = p.ok.withValues(alpha: p.isDark ? 0.12 : 0.08);
+      borderColor = p.ok.withValues(alpha: p.isDark ? 0.62 : 0.52);
+      borderWidth = 1.25;
     } else if (space.allocationStatus == 'assigned' ||
         space.physicalStatus == 'occupied') {
-      bg = p.crimsonTint;
-      borderColor = p.crimson.withValues(alpha: 0.68);
+      bg = p.crimson.withValues(alpha: p.isDark ? 0.18 : 0.12);
+      borderColor = p.crimson.withValues(alpha: p.isDark ? 0.75 : 0.65);
+      borderWidth = 1.35;
     }
 
     if (isMoto && !selected) {
@@ -1028,6 +1034,19 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
                     : space.isTrulyAvailableForAllocation
                         ? p.ok
                         : p.crimson;
+
+    final Color statusTextColor;
+    if (awaitingTelemetry || isUnconfirmed || space.isUnknownOrStale) {
+      statusTextColor = p.text.withValues(alpha: 0.70);
+    } else if (space.hasOccupancyConflict) {
+      statusTextColor = p.errText;
+    } else if (space.allocationStatus == 'held') {
+      statusTextColor = p.warnText;
+    } else if (space.isTrulyAvailableForAllocation) {
+      statusTextColor = p.okText;
+    } else {
+      statusTextColor = p.errText;
+    }
 
     const selectedRingColor = SentryColors.crimson;
     if (selected) {
@@ -1090,8 +1109,8 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
                   ),
                   const SizedBox(width: 4),
                   Container(
-                    width: 6,
-                    height: 6,
+                    width: 7,
+                    height: 7,
                     decoration: BoxDecoration(
                       color: statusDotColor,
                       shape: BoxShape.circle,
@@ -1123,29 +1142,32 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
                         ),
                         if (!awaitingTelemetry &&
                             space.physicalStatus == 'occupied')
-                          RotatedBox(
-                            quarterTurns: 1,
-                            child: VehicleTopDownSvg(
-                              vehicleType: 'car',
-                              primaryColor: space.hasOccupancyConflict
-                                  ? p.err
-                                  : SentryColors.crimson,
-                              width: 30,
-                              height: 15,
+                          Opacity(
+                            opacity: 0.76,
+                            child: RotatedBox(
+                              quarterTurns: 1,
+                              child: VehicleTopDownSvg(
+                                vehicleType: 'car',
+                                primaryColor: space.hasOccupancyConflict
+                                    ? p.err
+                                    : SentryColors.crimson,
+                                width: 30,
+                                height: 15,
+                              ),
                             ),
                           )
                         else
                           Icon(
                             Icons.directions_car_outlined,
                             size: 15,
-                            color: p.muted,
+                            color: p.muted.withValues(alpha: 0.28),
                           ),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              width: 5.5,
-                              height: 5.5,
+                              width: 6.5,
+                              height: 6.5,
                               decoration: BoxDecoration(
                                 color: statusDotColor,
                                 shape: BoxShape.circle,
@@ -1158,9 +1180,9 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.slate,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: statusTextColor,
                                 ),
                               ),
                             ),
@@ -1228,13 +1250,16 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
                               const Spacer(),
                               if (!awaitingTelemetry &&
                                   space.physicalStatus == 'occupied')
-                                VehicleTopDownSvg(
-                                  vehicleType: isMoto ? 'motorcycle' : 'car',
-                                  primaryColor: space.hasOccupancyConflict
-                                      ? p.err
-                                      : SentryColors.crimson,
-                                  width: 26,
-                                  height: 12,
+                                Opacity(
+                                  opacity: 0.76,
+                                  child: VehicleTopDownSvg(
+                                    vehicleType: isMoto ? 'motorcycle' : 'car',
+                                    primaryColor: space.hasOccupancyConflict
+                                        ? p.err
+                                        : SentryColors.crimson,
+                                    width: 26,
+                                    height: 12,
+                                  ),
                                 ),
                             ],
                           ),
@@ -1243,8 +1268,8 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
                           child: Row(
                             children: [
                               Container(
-                                width: 6,
-                                height: 6,
+                                width: 6.5,
+                                height: 6.5,
                                 decoration: BoxDecoration(
                                   color: statusDotColor,
                                   shape: BoxShape.circle,
@@ -1257,11 +1282,9 @@ class _BlueprintSlotTileState extends State<_BlueprintSlotTile> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: space.hasOccupancyConflict
-                                        ? p.errText
-                                        : p.slate,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: statusTextColor,
                                     height: 1.05,
                                   ),
                                 ),

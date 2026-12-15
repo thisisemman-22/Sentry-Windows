@@ -220,14 +220,19 @@ class StatusPill extends StatelessWidget {
     }
   }
 
-  static String _humanize(String raw) {
-    final s = raw.replaceAll('_', ' ').trim();
-    if (s.isEmpty) return s;
+  static String humanize(String? raw, {String fallback = 'Unknown'}) {
+    final s = (raw ?? '').replaceAll('_', ' ').trim();
+    if (s.isEmpty) return fallback;
     return s[0].toUpperCase() + s.substring(1).toLowerCase();
   }
 
+  static String _humanize(String raw) => humanize(raw, fallback: '');
+
   @override
   Widget build(BuildContext context) {
+    if (label.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
     final p = SentryPalette.of(context);
     Color bg;
     Color fg;

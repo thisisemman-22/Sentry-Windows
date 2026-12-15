@@ -10,6 +10,7 @@ import 'package:campus_parking_desktop/core/network/api_client.dart';
 import 'package:campus_parking_desktop/core/network/api_envelope.dart';
 import 'package:campus_parking_desktop/core/network/secure_session_store.dart';
 import 'package:campus_parking_desktop/core/network/ws_client.dart';
+import 'package:campus_parking_desktop/core/widgets/ui/sentry_ui.dart';
 import 'package:campus_parking_desktop/features/access_logs/data/access_logs_repository.dart';
 import 'package:campus_parking_desktop/features/access_logs/presentation/report_export_dialog.dart';
 import 'package:campus_parking_desktop/shared/fixtures/scenario_simulator.dart';
@@ -199,6 +200,118 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'Lot B1 hides static Manual Control pill and toggles manual occupied/available state cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              devModeUnlockedProvider.overrideWith((_) => true),
+            ],
+            child: const SentryDesktopApp(),
+          ),
+        );
+        await pumpFrameSettle(tester);
+
+        await tester.tap(find.byKey(const Key('persona_admin_chip')));
+        await pumpFrameSettle(tester);
+        await tester.tap(find.byKey(const Key('login_submit_button')));
+        await pumpFrameSettle(tester);
+
+        await tester.tap(find.byKey(const Key('nav_tab_parking')));
+        await pumpFrameSettle(tester);
+
+        // Static non-interactive pill must not be rendered on Lot B1.
+        expect(find.text('Manual Control (Admin)'), findsNothing);
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(DesktopShell)),
+        );
+
+        // Open occupied bay B1-L2 and toggle it to available, then back to occupied.
+        await tester.ensureVisible(find.byKey(const Key('bay_card_B1-L2')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('bay_card_B1-L2')));
+        await pumpFrameSettle(tester);
+
+        expect(find.text('Lot B1 (CET) manual slot controls'), findsOneWidget);
+        expect(find.text('Lot B1 (CIT) manual slot controls'), findsNothing);
+        expect(find.text('Mark Manually Available'), findsOneWidget);
+        final toggleFinder =
+            find.byKey(const Key('b1_manual_status_toggle_B1-L2'));
+        await tester.ensureVisible(toggleFinder);
+        await tester.pump();
+        await tester.tap(toggleFinder);
+        await pumpFrameSettle(tester);
+
+        final availableSpace = container
+            .read(sentryScenarioProvider)
+            .spaces
+            .firstWhere((s) => s.spaceCode == 'B1-L2');
+        expect(availableSpace.physicalStatus, 'available');
+        expect(availableSpace.allocationStatus, 'unassigned');
+        expect(availableSpace.isTrulyAvailableForAllocation, isTrue);
+        expect(find.text('Mark Manually Occupied'), findsOneWidget);
+
+        await tester.ensureVisible(toggleFinder);
+        await tester.pump();
+        await tester.tap(toggleFinder);
+        await pumpFrameSettle(tester);
+
+        final occupiedSpace = container
+            .read(sentryScenarioProvider)
+            .spaces
+            .firstWhere((s) => s.spaceCode == 'B1-L2');
+        expect(occupiedSpace.physicalStatus, 'occupied');
+        expect(occupiedSpace.allocationStatus, 'assigned');
+        expect(occupiedSpace.hasOccupancyConflict, isFalse);
+        expect(find.text('Mark Manually Available'), findsOneWidget);
+
+        // Close inspector and verify motorcycle bay B1-M1 uses plain label.
+        await tester.tapAt(const Offset(4, 4));
+        await pumpFrameSettle(tester);
+        await tester.ensureVisible(find.byKey(const Key('bay_card_B1-M1')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('bay_card_B1-M1')));
+        await pumpFrameSettle(tester);
+        expect(find.text('Motorcycle only'), findsOneWidget);
+        expect(find.text('motorcycle_only'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'StatusPill ignores empty labels and ScreenScaffold scrolls without ScrollPosition errors',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ScreenScaffold(
+                children: [
+                  const StatusPill(label: '   ', tone: PillTone.err),
+                  for (var i = 0; i < 40; i++)
+                    SizedBox(height: 60, child: Text('Row $i')),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('   '), findsNothing);
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -300),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('CSV & PDF Report Export Service, Endpoint & UI', () {

@@ -1257,7 +1257,7 @@ void showSentryToast(BuildContext context, String message,
 }
 
 /// Standard content padding + max width wrapper for every screen.
-class ScreenScaffold extends StatelessWidget {
+class ScreenScaffold extends StatefulWidget {
   final List<Widget> children;
   final double maxWidth;
   const ScreenScaffold({
@@ -1265,6 +1265,19 @@ class ScreenScaffold extends StatelessWidget {
     required this.children,
     this.maxWidth = 1480,
   });
+
+  @override
+  State<ScreenScaffold> createState() => _ScreenScaffoldState();
+}
+
+class _ScreenScaffoldState extends State<ScreenScaffold> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1276,15 +1289,17 @@ class ScreenScaffold extends StatelessWidget {
             ? const EdgeInsets.fromLTRB(24, 22, 24, 40)
             : const EdgeInsets.fromLTRB(32, 26, 32, 48));
     return Scrollbar(
+      controller: _scrollController,
       child: SingleChildScrollView(
+        controller: _scrollController,
         padding: padding,
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
+            constraints: BoxConstraints(maxWidth: widget.maxWidth),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+              children: widget.children,
             ),
           ),
         ),

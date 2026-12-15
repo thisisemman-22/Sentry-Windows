@@ -113,6 +113,30 @@ class _ParkingManagementScreenState
       ),
     );
 
+    final trailingPills = <Widget>[
+      if (activeMeta.manualEditLocked && activeMeta.hasIndividualSlots)
+        StatusPill(
+          label:
+              lotCamOnline ? 'Camera Online · Locked' : 'Camera Offline · Locked',
+          tone: lotCamOnline ? PillTone.ok : PillTone.warn,
+          icon: lotCamOnline
+              ? Icons.videocam_outlined
+              : Icons.videocam_off_outlined,
+        ),
+      if (activeMeta.isOverflow)
+        const StatusPill(
+          label: 'Overflow Zone',
+          tone: PillTone.warn,
+          icon: Icons.layers_outlined,
+        ),
+      if (activeMeta.isSchematicPending)
+        const StatusPill(
+          label: 'Schematic Pending',
+          tone: PillTone.neutral,
+          icon: Icons.architecture_outlined,
+        ),
+    ];
+
     return ScreenScaffold(
       children: [
         PageIntro(
@@ -210,48 +234,18 @@ class _ParkingManagementScreenState
                             ? 'View and edit parking hold windows, overflow routing, and operating rules. Changes are audited.'
                             : 'Read-only campus parking policy rules.')
                         : (awaitingTelemetry
-                            ? '${activeMeta.dimensionsNote} · Clean schematic wireframe (awaiting live camera telemetry)'
+                            ? '${activeMeta.dimensionsNote} · Layout preview (waiting for live camera updates)'
                             : activeMeta.hasIndividualSlots
                                 ? '$freeCount of ${formalSpaces.length} formal bays free · ${activeMeta.dimensionsNote}'
                                 : 'Overflow pooled capacity · No individual slots'),
-                trailing: (isMatrix || isRules)
+                trailing: (isMatrix || isRules || trailingPills.isEmpty)
                     ? null
                     : Wrap(
                         alignment: WrapAlignment.end,
                         spacing: 8,
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (activeMeta.manualEditLocked &&
-                              activeMeta.hasIndividualSlots)
-                            StatusPill(
-                              label: lotCamOnline
-                                  ? 'Camera Online · Locked'
-                                  : 'Camera Offline · Locked',
-                              tone: lotCamOnline ? PillTone.ok : PillTone.warn,
-                              icon: lotCamOnline
-                                  ? Icons.videocam_outlined
-                                  : Icons.videocam_off_outlined,
-                            )
-                          else if (!activeMeta.manualEditLocked)
-                            const StatusPill(
-                              label: 'Manual Control (Admin)',
-                              tone: PillTone.info,
-                              icon: Icons.tune_rounded,
-                            ),
-                          if (activeMeta.isOverflow)
-                            const StatusPill(
-                              label: 'Overflow Zone',
-                              tone: PillTone.warn,
-                              icon: Icons.layers_outlined,
-                            ),
-                          if (activeMeta.isSchematicPending)
-                            const StatusPill(
-                              label: 'Schematic Pending',
-                              tone: PillTone.neutral,
-                              icon: Icons.architecture_outlined,
-                            ),
-                        ],
+                        children: trailingPills,
                       ),
               ),
               const SizedBox(height: 16),
@@ -292,7 +286,7 @@ class _ParkingManagementScreenState
       context,
       frosted: true,
       title: 'Bay $spaceCode Inspector',
-      subtitle: 'Dual-state overhead camera telemetry vs. FastAPI assignment.',
+      subtitle: 'Live overhead camera reading vs. system reservation.',
       builder: (ctx) => Consumer(
         builder: (context, ref, _) {
           final p = SentryPalette.of(context);
@@ -355,7 +349,7 @@ class _ParkingManagementScreenState
                     ),
                   if (isMoto)
                     const StatusPill(
-                      label: 'motorcycle_only',
+                      label: 'Motorcycle only',
                       tone: PillTone.info,
                       icon: Icons.two_wheeler_outlined,
                     ),
@@ -386,7 +380,7 @@ class _ParkingManagementScreenState
                   icon: Icons.report_problem_outlined,
                   title: 'Occupancy conflict',
                   message:
-                      'Overhead camera sees a vehicle in this bay, but FastAPI has no active visit assigned to it.',
+                      'Overhead camera sees a vehicle in this bay, but no active campus visit is assigned to it.',
                 ),
                 const SizedBox(height: 14),
               ] else if (space.isUnknownOrStale) ...[
@@ -511,7 +505,7 @@ class _ParkingManagementScreenState
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SectionHeader(
-                          title: 'Lot B1 (CIT) manual slot controls',
+                          title: 'Lot B1 (CET) manual slot controls',
                           subtitle:
                               'Administrator-only overrides for manually tracked bays.',
                         ),
@@ -565,29 +559,38 @@ class _ParkingManagementScreenState
                             },
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        OutlinedButton.icon(
-                          key:
-                              Key('b1_manual_status_toggle_${space.spaceCode}'),
-                          onPressed: () {
-                            final nextStatus = space.physicalStatus == 'vacant'
-                                ? 'occupied'
-                                : 'vacant';
-                            ref
-                                .read(sentryScenarioProvider.notifier)
-                                .toggleLotB1SpaceManual(
-                                  spaceCode: space.spaceCode,
-                                  actor: actor,
-                                  physicalStatus: nextStatus,
-                                );
-                          },
-                          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                          label: Text(
-                            space.physicalStatus == 'vacant'
-                                ? 'Mark Manually Occupied'
-                                : 'Mark Manually Available',
+                        if (isMock) ...[
+                          const SizedBox(height: 6),
+                          Builder(
+                            builder: (context) {
+                              final isOccupied =
+                                  space.physicalStatus == 'occupied' ||
+                                      space.allocationStatus == 'assigned';
+                              return OutlinedButton.icon(
+                                key: Key(
+                                    'b1_manual_status_toggle_${space.spaceCode}'),
+                                onPressed: () {
+                                  ref
+                                      .read(sentryScenarioProvider.notifier)
+                                      .toggleLotB1SpaceManual(
+                                        spaceCode: space.spaceCode,
+                                        actor: actor,
+                                        physicalStatus: isOccupied
+                                            ? 'available'
+                                            : 'occupied',
+                                      );
+                                },
+                                icon: const Icon(Icons.swap_horiz_rounded,
+                                    size: 18),
+                                label: Text(
+                                  isOccupied
+                                      ? 'Mark Manually Available'
+                                      : 'Mark Manually Occupied',
+                                ),
+                              );
+                            },
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   )
@@ -650,7 +653,7 @@ class _ParkingManagementScreenState
               icon: Icons.gavel_rounded,
               title: 'No parking rules loaded',
               message:
-                  'Live campus parking rules will load here when synced from FastAPI.',
+                  'Live campus parking rules will load here once synced with the server.',
             )
           else
             for (var i = 0; i < ops.parkingRules.length; i++) ...[

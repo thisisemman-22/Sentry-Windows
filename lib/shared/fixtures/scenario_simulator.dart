@@ -3241,12 +3241,34 @@ class SentryScenarioController extends StateNotifier<SentrySystemState> {
       );
     }
 
+    final normalizedStatus =
+        physicalStatus == 'vacant' ? 'available' : physicalStatus;
     final now = DateTime.now().toUtc();
-    final updatedSpace = target.copyWith(
-      isBayActive: isBayActive ?? target.isBayActive,
-      physicalStatus: physicalStatus ?? target.physicalStatus,
-      lastObservedAtUtc: now,
-    );
+    final updatedSpace = switch (normalizedStatus) {
+      'available' => target.copyWith(
+          isBayActive: isBayActive ?? target.isBayActive,
+          physicalStatus: 'available',
+          allocationStatus: 'unassigned',
+          clearAssignment: true,
+          clearVisit: true,
+          isStale: false,
+          lastObservedAtUtc: now,
+        ),
+      'occupied' => target.copyWith(
+          isBayActive: isBayActive ?? target.isBayActive,
+          physicalStatus: 'occupied',
+          allocationStatus: 'assigned',
+          assignedVehicleCode: target.assignedVehicleCode ?? 'MANUAL',
+          assignedUserCode: target.assignedUserCode ?? actor.userCode,
+          isStale: false,
+          lastObservedAtUtc: now,
+        ),
+      _ => target.copyWith(
+          isBayActive: isBayActive ?? target.isBayActive,
+          physicalStatus: normalizedStatus ?? target.physicalStatus,
+          lastObservedAtUtc: now,
+        ),
+    };
     final updatedSpaces = List<SpaceDto>.from(state.spaces)
       ..[idx] = updatedSpace;
     final log = AuditLogDto(
